@@ -7,6 +7,7 @@ import '../../modules/cadastro/presentation/pages/home_page.dart';
 import '../../modules/cadastro/presentation/pages/instituicoes_page.dart';
 import '../../modules/cadastro/presentation/pages/migracoes_page.dart';
 import '../../modules/cadastro/presentation/pages/pessoa_form_page.dart';
+import '../../modules/cadastro/presentation/pages/pessoas_page.dart';
 import '../../modules/cadastro/presentation/pages/terras_indigenas_page.dart';
 import '../auth/auth_provider.dart';
 import '../auth/login_page.dart';
@@ -43,6 +44,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/cadastro/etnias',
         name: 'etnias',
         builder: (context, state) => const EtniasPage(),
+      ),
+      GoRoute(
+        path: '/cadastro/pessoas',
+        name: 'pessoas',
+        builder: (context, state) => const PessoasPage(),
       ),
       GoRoute(
         path: '/cadastro/pessoas/novo',

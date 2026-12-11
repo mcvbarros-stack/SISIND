@@ -43,6 +43,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('SISIND — Acompanhamento Indígena'), findsOneWidget);
+    expect(find.text('Pessoas — Cadastro, Busca e CSV'), findsOneWidget);
     expect(find.text('Etnias e Povos Indígenas'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Instituições e Rede de Apoio'), 150);
     expect(find.text('Instituições e Rede de Apoio'), findsOneWidget);

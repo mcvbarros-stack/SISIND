@@ -21,6 +21,7 @@ class _PessoaFormPageState extends ConsumerState<PessoaFormPage> {
   final _nomeCivilCtrl = TextEditingController();
   final _nomeIndigenaCtrl = TextEditingController();
   final _cpfCtrl = TextEditingController();
+  final _dataNascimentoCtrl = TextEditingController();
   final _nomeMaeCtrl = TextEditingController();
   String? _racaCor;
 
@@ -58,6 +59,7 @@ class _PessoaFormPageState extends ConsumerState<PessoaFormPage> {
     _nomeCivilCtrl.dispose();
     _nomeIndigenaCtrl.dispose();
     _cpfCtrl.dispose();
+    _dataNascimentoCtrl.dispose();
     _nomeMaeCtrl.dispose();
     _logradouroCtrl.dispose();
     _numeroCtrl.dispose();
@@ -82,19 +84,100 @@ class _PessoaFormPageState extends ConsumerState<PessoaFormPage> {
     return double.tryParse(normalized);
   }
 
+  Future<void> _selecionarDataNascimento() async {
+    final inicial = DateTime.tryParse(_dataNascimentoCtrl.text) ?? DateTime(1995, 1, 1);
+    final escolhida = await showDatePicker(
+      context: context,
+      initialDate: inicial,
+      firstDate: DateTime(1900),
+      lastDate: DateTime.now(),
+    );
+    if (escolhida != null) {
+      final mm = escolhida.month.toString().padLeft(2, '0');
+      final dd = escolhida.day.toString().padLeft(2, '0');
+      _dataNascimentoCtrl.text = '${escolhida.year}-$mm-$dd';
+    }
+  }
+
   Future<void> _salvar() async {
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _salvando = true);
     try {
+      final repo = ref.read(cadastroRepositoryProvider);
+      final cpfLimpo = _cpfCtrl.text.replaceAll(RegExp(r'\D'), '');
+      final dataNasc = _dataNascimentoCtrl.text.trim();
+      final nomeMae = _nomeMaeCtrl.text.trim();
+
+      bool ignorarDuplicidade = false;
+      final candidatos = await repo.verificarDuplicidadePessoa({
+        'nome_civil': _nomeCivilCtrl.text.trim(),
+        if (_nomeIndigenaCtrl.text.trim().isNotEmpty)
+          'nome_indigena': _nomeIndigenaCtrl.text.trim(),
+        if (dataNasc.isNotEmpty) 'data_nascimento': dataNasc,
+        if (nomeMae.isNotEmpty) 'nome_mae': nomeMae,
+        if (cpfLimpo.isNotEmpty) 'cpf': cpfLimpo,
+      });
+
+      if (candidatos.isNotEmpty && mounted) {
+        final confirmar = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Alerta de Possível Duplicidade'),
+            content: SizedBox(
+              width: 500,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Foram encontrados cadastros semelhantes no SISIND. '
+                    'Verifique antes de prosseguir:',
+                  ),
+                  const SizedBox(height: 10),
+                  ...candidatos.take(5).map(
+                        (c) => ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: Text('${c.nomeCivil} (similaridade ${c.score}%)'),
+                          subtitle: Text(
+                            [
+                              ...c.motivos,
+                              if (c.dataNascimento != null) 'Nasc.: ${c.dataNascimento}',
+                              if (c.nomeMae != null) 'Mãe: ${c.nomeMae}',
+                            ].join(' • '),
+                          ),
+                        ),
+                      ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('Confirmar Novo Cadastro'),
+              ),
+            ],
+          ),
+        );
+        if (confirmar != true) {
+          if (mounted) setState(() => _salvando = false);
+          return;
+        }
+        ignorarDuplicidade = true;
+      }
+
       final payload = <String, dynamic>{
         'nome_civil': _nomeCivilCtrl.text.trim(),
         if (_nomeIndigenaCtrl.text.trim().isNotEmpty)
           'nome_indigena': _nomeIndigenaCtrl.text.trim(),
-        if (_cpfCtrl.text.trim().isNotEmpty)
-          'cpf': _cpfCtrl.text.replaceAll(RegExp(r'\D'), ''),
-        if (_nomeMaeCtrl.text.trim().isNotEmpty)
-          'nome_mae': _nomeMaeCtrl.text.trim(),
+        if (cpfLimpo.isNotEmpty) 'cpf': cpfLimpo,
+        if (dataNasc.isNotEmpty) 'data_nascimento': dataNasc,
+        if (nomeMae.isNotEmpty) 'nome_mae': nomeMae,
         if (_racaCor != null) 'raca_cor': _racaCor,
         'enderecos': [
           {
@@ -121,7 +204,7 @@ class _PessoaFormPageState extends ConsumerState<PessoaFormPage> {
           },
       };
 
-      await ref.read(cadastroRepositoryProvider).criarPessoa(payload);
+      await repo.criarPessoa(payload, ignorarDuplicidade: ignorarDuplicidade);
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -191,9 +274,28 @@ class _PessoaFormPageState extends ConsumerState<PessoaFormPage> {
               ],
             ),
             const SizedBox(height: 12),
-            TextFormField(
-              controller: _nomeMaeCtrl,
-              decoration: const InputDecoration(labelText: 'Nome da mãe'),
+            Row(
+              children: [
+                Expanded(
+                  child: TextFormField(
+                    controller: _dataNascimentoCtrl,
+                    decoration: InputDecoration(
+                      labelText: 'Data de nascimento (AAAA-MM-DD)',
+                      suffixIcon: IconButton(
+                        icon: const Icon(Icons.calendar_today_outlined),
+                        onPressed: _selecionarDataNascimento,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextFormField(
+                    controller: _nomeMaeCtrl,
+                    decoration: const InputDecoration(labelText: 'Nome da mãe'),
+                  ),
+                ),
+              ],
             ),
 
             // Bloco condicional: só abre quando Raça / Cor == Indígena

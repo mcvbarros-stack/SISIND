@@ -42,13 +42,13 @@ class HomePage extends ConsumerWidget {
           children: [
             Card(
               child: ListTile(
-                leading: const Icon(Icons.person_add_outlined),
-                title: const Text('Cadastrar Pessoa'),
+                leading: const Icon(Icons.people_outline),
+                title: const Text('Pessoas — Cadastro, Busca e CSV'),
                 subtitle: const Text(
-                  'Dados pessoais, endereço com GPS e bloco condicional para raça Indígena',
+                  'Busca tolerante a grafia, alerta de duplicidade, histórico de residência e lote CSV',
                 ),
                 trailing: const Icon(Icons.chevron_right),
-                onTap: () => context.go('/cadastro/pessoas/novo'),
+                onTap: () => context.go('/cadastro/pessoas'),
               ),
             ),
             const SizedBox(height: 12),

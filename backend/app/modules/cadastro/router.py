@@ -1,18 +1,21 @@
 """Rotas FastAPI do módulo Cadastro (/api/v1/cadastro/...) protegidas por RBAC."""
 
 import uuid
+from datetime import date
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.security import TokenPayload, require_permission
 from app.modules.cadastro.instituicoes_migracao_service import InstituicoesMigracaoService
+from app.modules.cadastro.pessoas_avancado_service import PessoasAvancadoService
 from app.modules.cadastro.schemas import (
     AldeiaCreate,
     AldeiaRead,
     AldeiaUpdate,
     ContextoTerritorial,
+    CsvImportResumo,
     EstadoCivilRead,
     EstadoCreate,
     EstadoRead,
@@ -27,11 +30,17 @@ from app.modules.cadastro.schemas import (
     PaisCreate,
     PaisRead,
     PessoaCreate,
+    PessoaDuplicidadeCheck,
+    PessoaDuplicidadeResponse,
     PessoaMigracaoCreate,
     PessoaMigracaoRead,
     PessoaMigracaoUpdate,
     PessoaRead,
+    PessoaUpdate,
     RacaCor,
+    ResidenciaHistoricoCreate,
+    ResidenciaHistoricoRead,
+    ResidenciaHistoricoUpdate,
     SituacaoMigratoria,
     TerraIndigenaCreate,
     TerraIndigenaRead,
@@ -56,6 +65,12 @@ def get_instituicoes_migracao_service(
     db: AsyncSession = Depends(get_db),
 ) -> InstituicoesMigracaoService:
     return InstituicoesMigracaoService(db)
+
+
+def get_pessoas_avancado_service(
+    db: AsyncSession = Depends(get_db),
+) -> PessoasAvancadoService:
+    return PessoasAvancadoService(db)
 
 
 def _user_uuid(user: TokenPayload) -> uuid.UUID | None:
@@ -198,19 +213,68 @@ async def excluir_etnia(
 
 @router.get("/pessoas", response_model=list[PessoaRead])
 async def listar_pessoas(
-    busca: str | None = Query(default=None, description="Busca por nome civil ou indígena"),
+    busca: str | None = Query(
+        default=None,
+        description="Busca tolerante a acentos/grafia (nome civil, indígena, social, mãe ou CPF)",
+    ),
     raca_cor: RacaCor | None = Query(default=None),
+    etnia_id: uuid.UUID | None = None,
+    aldeia_id: uuid.UUID | None = None,
+    terra_indigena_id: uuid.UUID | None = None,
+    data_nascimento: date | None = None,
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     user: TokenPayload = Depends(require_permission("cadastro:read")),
-    service: CadastroService = Depends(get_service),
+    service: PessoasAvancadoService = Depends(get_pessoas_avancado_service),
 ) -> list[PessoaRead]:
     return await service.listar_pessoas(
         busca=busca,
         raca_cor=raca_cor,
+        etnia_id=etnia_id,
+        aldeia_id=aldeia_id,
+        terra_indigena_id=terra_indigena_id,
+        data_nascimento=data_nascimento,
         limit=limit,
         offset=offset,
         pode_ver_coordenadas=_pode_ver_coordenadas(user),
+    )
+
+
+@router.post("/pessoas/verificar-duplicidade", response_model=PessoaDuplicidadeResponse)
+async def verificar_duplicidade_pessoa(
+    payload: PessoaDuplicidadeCheck,
+    _user: TokenPayload = Depends(require_permission("cadastro:read")),
+    service: PessoasAvancadoService = Depends(get_pessoas_avancado_service),
+) -> PessoaDuplicidadeResponse:
+    """Detecta potenciais duplicidades por CPF, nome, data de nascimento e nome da mãe."""
+    return await service.verificar_duplicidade(payload)
+
+
+@router.post("/pessoas/importar-csv", response_model=CsvImportResumo)
+async def importar_pessoas_csv(
+    arquivo: UploadFile,
+    simular: bool = Query(
+        default=False,
+        description="Quando true, valida o CSV e retorna o relatório sem gravar no banco",
+    ),
+    ignorar_duplicados: bool = Query(
+        default=True,
+        description="Ignora automaticamente linhas duplicadas no lote ou já presentes no banco",
+    ),
+    user: TokenPayload = Depends(require_permission("cadastro:write")),
+    service: PessoasAvancadoService = Depends(get_pessoas_avancado_service),
+) -> CsvImportResumo:
+    conteudo = await arquivo.read()
+    if len(conteudo) > 5 * 1024 * 1024:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="Arquivo CSV excede o limite de 5 MB.",
+        )
+    return await service.importar_csv(
+        conteudo,
+        simular=simular,
+        ignorar_duplicados=ignorar_duplicados,
+        usuario_id=_user_uuid(user),
     )
 
 
@@ -230,13 +294,113 @@ async def obter_pessoa(
 @router.post("/pessoas", response_model=PessoaRead, status_code=status.HTTP_201_CREATED)
 async def criar_pessoa(
     payload: PessoaCreate,
+    ignorar_duplicidade: bool = Query(
+        default=False,
+        description="Confirma novo cadastro mesmo quando houver alerta de possível duplicidade",
+    ),
     user: TokenPayload = Depends(require_permission("cadastro:write")),
-    service: CadastroService = Depends(get_service),
+    service: PessoasAvancadoService = Depends(get_pessoas_avancado_service),
 ) -> PessoaRead:
-    return await service.criar_pessoa(
+    return await service.criar_pessoa_com_duplicidade(
+        payload,
+        ignorar_duplicidade=ignorar_duplicidade,
+        usuario_id=_user_uuid(user),
+        pode_ver_coordenadas=_pode_ver_coordenadas(user),
+    )
+
+
+@router.patch("/pessoas/{pessoa_id}", response_model=PessoaRead)
+async def atualizar_pessoa(
+    pessoa_id: uuid.UUID,
+    payload: PessoaUpdate,
+    user: TokenPayload = Depends(require_permission("cadastro:write")),
+    service: PessoasAvancadoService = Depends(get_pessoas_avancado_service),
+) -> PessoaRead:
+    return await service.atualizar_pessoa(
+        pessoa_id,
         payload,
         usuario_id=_user_uuid(user),
         pode_ver_coordenadas=_pode_ver_coordenadas(user),
+    )
+
+
+@router.delete("/pessoas/{pessoa_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def excluir_pessoa(
+    pessoa_id: uuid.UUID,
+    user: TokenPayload = Depends(require_permission("cadastro:write")),
+    service: PessoasAvancadoService = Depends(get_pessoas_avancado_service),
+) -> None:
+    await service.excluir_pessoa(pessoa_id, usuario_id=_user_uuid(user))
+
+
+# -----------------------------------------------------------------------------
+# Histórico de Residência (vinculado a Pessoa)
+# -----------------------------------------------------------------------------
+
+
+@router.get(
+    "/pessoas/{pessoa_id}/historico-residencia",
+    response_model=list[ResidenciaHistoricoRead],
+)
+async def listar_historico_residencia(
+    pessoa_id: uuid.UUID,
+    _user: TokenPayload = Depends(require_permission("cadastro:read")),
+    service: PessoasAvancadoService = Depends(get_pessoas_avancado_service),
+) -> list[ResidenciaHistoricoRead]:
+    return await service.listar_historico_residencia(pessoa_id)
+
+
+@router.post(
+    "/pessoas/{pessoa_id}/historico-residencia",
+    response_model=ResidenciaHistoricoRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def criar_historico_residencia(
+    pessoa_id: uuid.UUID,
+    payload: ResidenciaHistoricoCreate,
+    user: TokenPayload = Depends(require_permission("cadastro:write")),
+    service: PessoasAvancadoService = Depends(get_pessoas_avancado_service),
+) -> ResidenciaHistoricoRead:
+    return await service.criar_historico_residencia(
+        pessoa_id,
+        payload,
+        usuario_id=_user_uuid(user),
+    )
+
+
+@router.patch(
+    "/pessoas/{pessoa_id}/historico-residencia/{historico_id}",
+    response_model=ResidenciaHistoricoRead,
+)
+async def atualizar_historico_residencia(
+    pessoa_id: uuid.UUID,
+    historico_id: uuid.UUID,
+    payload: ResidenciaHistoricoUpdate,
+    user: TokenPayload = Depends(require_permission("cadastro:write")),
+    service: PessoasAvancadoService = Depends(get_pessoas_avancado_service),
+) -> ResidenciaHistoricoRead:
+    return await service.atualizar_historico_residencia(
+        pessoa_id,
+        historico_id,
+        payload,
+        usuario_id=_user_uuid(user),
+    )
+
+
+@router.delete(
+    "/pessoas/{pessoa_id}/historico-residencia/{historico_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def excluir_historico_residencia(
+    pessoa_id: uuid.UUID,
+    historico_id: uuid.UUID,
+    user: TokenPayload = Depends(require_permission("cadastro:write")),
+    service: PessoasAvancadoService = Depends(get_pessoas_avancado_service),
+) -> None:
+    await service.excluir_historico_residencia(
+        pessoa_id,
+        historico_id,
+        usuario_id=_user_uuid(user),
     )
 
 

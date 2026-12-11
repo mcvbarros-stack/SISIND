@@ -678,6 +678,8 @@ class PessoaResidenciaHistorico(UUIDPrimaryKeyMixin, TimestampSoftDeleteMixin, B
     observacoes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     pessoa: Mapped["Pessoa"] = relationship(back_populates="historico_residencia")
+    aldeia: Mapped["Aldeia | None"] = relationship()
+    municipio: Mapped["Municipio | None"] = relationship()
 
 
 class PessoaMigracao(UUIDPrimaryKeyMixin, TimestampSoftDeleteMixin, Base):

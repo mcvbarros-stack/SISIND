@@ -8,6 +8,7 @@ import '../models/etnia_model.dart';
 import '../models/instituicao_model.dart';
 import '../models/pais_model.dart';
 import '../models/pessoa_migracao_model.dart';
+import '../models/pessoa_model.dart';
 import '../models/terra_indigena_model.dart';
 
 class CadastroRepository {
@@ -96,12 +97,123 @@ class CadastroRepository {
         .toList();
   }
 
-  Future<Map<String, dynamic>> criarPessoa(Map<String, dynamic> payload) async {
+  Future<List<PessoaModel>> listarPessoasCompletas({
+    String? busca,
+    String? racaCor,
+  }) async {
+    final response = await _dio.get<List<dynamic>>(
+      '/api/v1/cadastro/pessoas',
+      queryParameters: {
+        if (busca != null && busca.trim().isNotEmpty) 'busca': busca.trim(),
+        if (racaCor != null && racaCor.isNotEmpty) 'raca_cor': racaCor,
+      },
+    );
+    final data = response.data ?? const [];
+    return data
+        .map((item) => PessoaModel.fromJson(item as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<List<PessoaDuplicidadeCandidatoModel>> verificarDuplicidadePessoa(
+    Map<String, dynamic> payload,
+  ) async {
+    final response = await _dio.post<Map<String, dynamic>>(
+      '/api/v1/cadastro/pessoas/verificar-duplicidade',
+      data: payload,
+    );
+    final candidatos =
+        (response.data?['candidatos'] as List<dynamic>?) ?? const [];
+    return candidatos
+        .map(
+          (item) => PessoaDuplicidadeCandidatoModel.fromJson(
+            item as Map<String, dynamic>,
+          ),
+        )
+        .toList();
+  }
+
+  Future<Map<String, dynamic>> criarPessoa(
+    Map<String, dynamic> payload, {
+    bool ignorarDuplicidade = false,
+  }) async {
     final response = await _dio.post<Map<String, dynamic>>(
       '/api/v1/cadastro/pessoas',
+      queryParameters: {
+        if (ignorarDuplicidade) 'ignorar_duplicidade': true,
+      },
       data: payload,
     );
     return response.data ?? <String, dynamic>{};
+  }
+
+  Future<PessoaModel> atualizarPessoa(
+    String id,
+    Map<String, dynamic> payload,
+  ) async {
+    final response = await _dio.patch<Map<String, dynamic>>(
+      '/api/v1/cadastro/pessoas/$id',
+      data: payload,
+    );
+    return PessoaModel.fromJson(response.data!);
+  }
+
+  Future<void> excluirPessoa(String id) async {
+    await _dio.delete<void>('/api/v1/cadastro/pessoas/$id');
+  }
+
+  Future<List<ResidenciaHistoricoModel>> listarHistoricoResidencia(
+    String pessoaId,
+  ) async {
+    final response = await _dio.get<List<dynamic>>(
+      '/api/v1/cadastro/pessoas/$pessoaId/historico-residencia',
+    );
+    final data = response.data ?? const [];
+    return data
+        .map((item) => ResidenciaHistoricoModel.fromJson(item as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<ResidenciaHistoricoModel> criarHistoricoResidencia(
+    String pessoaId,
+    Map<String, dynamic> payload,
+  ) async {
+    final response = await _dio.post<Map<String, dynamic>>(
+      '/api/v1/cadastro/pessoas/$pessoaId/historico-residencia',
+      data: payload,
+    );
+    return ResidenciaHistoricoModel.fromJson(response.data!);
+  }
+
+  Future<void> excluirHistoricoResidencia(
+    String pessoaId,
+    String historicoId,
+  ) async {
+    await _dio.delete<void>(
+      '/api/v1/cadastro/pessoas/$pessoaId/historico-residencia/$historicoId',
+    );
+  }
+
+  Future<CsvImportResumoModel> importarPessoasCsv({
+    required String conteudoCsv,
+    String nomeArquivo = 'pessoas.csv',
+    bool simular = false,
+    bool ignorarDuplicados = true,
+  }) async {
+    final formData = FormData.fromMap({
+      'arquivo': MultipartFile.fromString(
+        conteudoCsv,
+        filename: nomeArquivo,
+      ),
+    });
+    final response = await _dio.post<Map<String, dynamic>>(
+      '/api/v1/cadastro/pessoas/importar-csv',
+      queryParameters: {
+        'simular': simular,
+        'ignorar_duplicados': ignorarDuplicados,
+      },
+      data: formData,
+    );
+    return CsvImportResumoModel.fromJson(response.data!);
   }
 
   // ---------------------------------------------------------------------------

@@ -470,10 +470,125 @@ class PessoaRead(BaseSchema):
     nome_pai: str | None
     base_legal_lgpd: str | None
     consentimento_registrado: bool
+    aldeia_atual_id: uuid.UUID | None = None
     enderecos: list[EnderecoRead] = Field(default_factory=list)
     dados_indigenas: PessoaDadosIndigenasRead | None = None
     criado_em: datetime
     atualizado_em: datetime
+
+
+class PessoaUpdate(BaseSchema):
+    nome_civil: str | None = Field(default=None, min_length=2, max_length=220)
+    nome_indigena: str | None = Field(default=None, max_length=220)
+    nome_social: str | None = Field(default=None, max_length=220)
+    cpf: str | None = Field(default=None, min_length=11, max_length=11)
+    email: str | None = Field(default=None, max_length=250)
+    estado_civil_id: uuid.UUID | None = None
+    data_nascimento: date | None = None
+    sexo: str | None = Field(default=None, max_length=30)
+    naturalidade: str | None = Field(default=None, max_length=150)
+    nacionalidade: str | None = Field(default=None, max_length=150)
+    raca_cor: RacaCor | None = None
+    tipo_sanguineo: TipoSanguineo | None = None
+    nome_mae: str | None = Field(default=None, max_length=220)
+    nome_pai: str | None = Field(default=None, max_length=220)
+    aldeia_atual_id: uuid.UUID | None = None
+    base_legal_lgpd: str | None = Field(default=None, max_length=120)
+    consentimento_registrado: bool | None = None
+    enderecos: list[EnderecoCreate] | None = None
+    dados_indigenas: PessoaDadosIndigenasCreate | None = None
+
+
+class PessoaDuplicidadeCheck(BaseSchema):
+    nome_civil: str = Field(..., min_length=2, max_length=220)
+    nome_indigena: str | None = Field(default=None, max_length=220)
+    data_nascimento: date | None = None
+    nome_mae: str | None = Field(default=None, max_length=220)
+    cpf: str | None = Field(default=None, max_length=14)
+    ignorar_pessoa_id: uuid.UUID | None = None
+
+
+class PessoaDuplicidadeCandidato(BaseSchema):
+    id: uuid.UUID
+    nome_civil: str
+    nome_indigena: str | None = None
+    data_nascimento: date | None = None
+    nome_mae: str | None = None
+    cpf: str | None = None
+    score: int = Field(..., ge=0, le=100)
+    motivos: list[str] = Field(default_factory=list)
+
+
+class PessoaDuplicidadeResponse(BaseSchema):
+    possui_possiveis_duplicatas: bool
+    candidatos: list[PessoaDuplicidadeCandidato] = Field(default_factory=list)
+
+
+class ResidenciaHistoricoCreate(BaseSchema):
+    aldeia_id: uuid.UUID | None = None
+    municipio_id: uuid.UUID | None = None
+    data_inicio: date
+    data_fim: date | None = None
+    observacoes: str | None = None
+    encerrar_anterior: bool = Field(
+        default=True,
+        description="Encerra automaticamente residência anterior em aberto na data_inicio",
+    )
+
+    @model_validator(mode="after")
+    def validar_local_e_periodo(self) -> "ResidenciaHistoricoCreate":
+        if self.aldeia_id is None and self.municipio_id is None:
+            raise ValueError("Informe ao menos 'aldeia_id' ou 'municipio_id' no histórico.")
+        if self.data_fim is not None and self.data_fim < self.data_inicio:
+            raise ValueError("A data_fim não pode ser anterior à data_inicio.")
+        return self
+
+
+class ResidenciaHistoricoUpdate(BaseSchema):
+    aldeia_id: uuid.UUID | None = None
+    municipio_id: uuid.UUID | None = None
+    data_inicio: date | None = None
+    data_fim: date | None = None
+    observacoes: str | None = None
+
+    @model_validator(mode="after")
+    def validar_periodo(self) -> "ResidenciaHistoricoUpdate":
+        if (
+            self.data_inicio is not None
+            and self.data_fim is not None
+            and self.data_fim < self.data_inicio
+        ):
+            raise ValueError("A data_fim não pode ser anterior à data_inicio.")
+        return self
+
+
+class ResidenciaHistoricoRead(BaseSchema):
+    id: uuid.UUID
+    pessoa_id: uuid.UUID
+    aldeia_id: uuid.UUID | None
+    municipio_id: uuid.UUID | None
+    data_inicio: date
+    data_fim: date | None
+    observacoes: str | None
+    aldeia: RefResumo | None = None
+    municipio: RefResumo | None = None
+    criado_em: datetime
+    atualizado_em: datetime
+
+
+class CsvImportErroLinha(BaseSchema):
+    linha: int
+    nome_civil: str | None = None
+    erro: str
+
+
+class CsvImportResumo(BaseSchema):
+    simulado: bool
+    total_linhas: int
+    importados: int
+    duplicados_ignorados: int
+    erros: int
+    detalhes_erros: list[CsvImportErroLinha] = Field(default_factory=list)
 
 
 # -----------------------------------------------------------------------------
