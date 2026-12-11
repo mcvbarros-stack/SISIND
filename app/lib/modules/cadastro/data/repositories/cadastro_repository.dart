@@ -19,10 +19,12 @@ class CadastroRepository {
   Future<List<Etnia>> listarEtnias({
     String? busca,
     String? troncoLinguistico,
+    int limit = 500,
   }) async {
     final response = await _dio.get<List<dynamic>>(
       '/api/v1/cadastro/etnias',
       queryParameters: {
+        'limit': limit,
         if (busca != null && busca.trim().isNotEmpty) 'busca': busca.trim(),
         if (troncoLinguistico != null && troncoLinguistico.trim().isNotEmpty)
           'tronco_linguistico': troncoLinguistico.trim(),
@@ -54,18 +56,27 @@ class CadastroRepository {
     await _dio.delete<void>('/api/v1/cadastro/etnias/$id');
   }
 
-  Future<List<PaisModel>> listarPaises() async {
-    final response = await _dio.get<List<dynamic>>('/api/v1/cadastro/paises');
+  Future<List<PaisModel>> listarPaises({int limit = 500}) async {
+    final response = await _dio.get<List<dynamic>>(
+      '/api/v1/cadastro/paises',
+      queryParameters: {'limit': limit},
+    );
     final data = response.data ?? const [];
     return data
         .map((item) => PaisModel.fromJson(item as Map<String, dynamic>))
         .toList();
   }
 
-  Future<List<RefResumoModel>> listarEstados({String? paisId}) async {
+  Future<List<RefResumoModel>> listarEstados({
+    String? paisId,
+    int limit = 500,
+  }) async {
     final response = await _dio.get<List<dynamic>>(
       '/api/v1/cadastro/estados',
-      queryParameters: {if (paisId != null) 'pais_id': paisId},
+      queryParameters: {
+        'limit': limit,
+        if (paisId != null) 'pais_id': paisId,
+      },
     );
     final data = response.data ?? const [];
     return data
@@ -73,10 +84,16 @@ class CadastroRepository {
         .toList();
   }
 
-  Future<List<RefResumoModel>> listarMunicipios({String? estadoId}) async {
+  Future<List<RefResumoModel>> listarMunicipios({
+    String? estadoId,
+    int limit = 1000,
+  }) async {
     final response = await _dio.get<List<dynamic>>(
       '/api/v1/cadastro/municipios',
-      queryParameters: {if (estadoId != null) 'estado_id': estadoId},
+      queryParameters: {
+        'limit': limit,
+        if (estadoId != null) 'estado_id': estadoId,
+      },
     );
     final data = response.data ?? const [];
     return data
@@ -84,10 +101,14 @@ class CadastroRepository {
         .toList();
   }
 
-  Future<List<PessoaResumoModel>> listarPessoas({String? busca}) async {
+  Future<List<PessoaResumoModel>> listarPessoas({
+    String? busca,
+    int limit = 200,
+  }) async {
     final response = await _dio.get<List<dynamic>>(
       '/api/v1/cadastro/pessoas',
       queryParameters: {
+        'limit': limit,
         if (busca != null && busca.trim().isNotEmpty) 'busca': busca.trim(),
       },
     );
@@ -220,10 +241,14 @@ class CadastroRepository {
   // Terras Indígenas (CRUD completo)
   // ---------------------------------------------------------------------------
 
-  Future<List<TerraIndigenaModel>> listarTerrasIndigenas({String? busca}) async {
+  Future<List<TerraIndigenaModel>> listarTerrasIndigenas({
+    String? busca,
+    int limit = 500,
+  }) async {
     final response = await _dio.get<List<dynamic>>(
       '/api/v1/cadastro/terras-indigenas',
       queryParameters: {
+        'limit': limit,
         if (busca != null && busca.trim().isNotEmpty) 'busca': busca.trim(),
       },
     );
@@ -260,10 +285,14 @@ class CadastroRepository {
   // Aldeias (CRUD completo)
   // ---------------------------------------------------------------------------
 
-  Future<List<AldeiaModel>> listarAldeias({String? busca}) async {
+  Future<List<AldeiaModel>> listarAldeias({
+    String? busca,
+    int limit = 500,
+  }) async {
     final response = await _dio.get<List<dynamic>>(
       '/api/v1/cadastro/aldeias',
       queryParameters: {
+        'limit': limit,
         if (busca != null && busca.trim().isNotEmpty) 'busca': busca.trim(),
       },
     );

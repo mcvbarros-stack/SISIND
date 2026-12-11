@@ -24,7 +24,6 @@ class _InstituicoesPageState extends ConsumerState<InstituicoesPage> {
   List<InstituicaoModel> _itens = const [];
   List<PaisModel> _paises = const [];
   List<RefResumoModel> _estados = const [];
-  List<RefResumoModel> _municipios = const [];
   List<TerraIndigenaModel> _tis = const [];
   List<AldeiaModel> _aldeias = const [];
 
@@ -46,6 +45,15 @@ class _InstituicoesPageState extends ConsumerState<InstituicoesPage> {
     ).value;
   }
 
+  String? _idBrasil(List<PaisModel> paises) {
+    for (final p in paises) {
+      if (p.codigoIso.toUpperCase() == 'BRA' || p.nome.toLowerCase() == 'brasil') {
+        return p.id;
+      }
+    }
+    return paises.isNotEmpty ? paises.first.id : null;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -63,7 +71,6 @@ class _InstituicoesPageState extends ConsumerState<InstituicoesPage> {
         repo.listarInstituicoes(busca: _busca, tipo: _tipoFiltro),
         repo.listarPaises(),
         repo.listarEstados(),
-        repo.listarMunicipios(),
         repo.listarTerrasIndigenas(),
         repo.listarAldeias(),
       ]);
@@ -72,9 +79,8 @@ class _InstituicoesPageState extends ConsumerState<InstituicoesPage> {
         _itens = results[0] as List<InstituicaoModel>;
         _paises = results[1] as List<PaisModel>;
         _estados = results[2] as List<RefResumoModel>;
-        _municipios = results[3] as List<RefResumoModel>;
-        _tis = results[4] as List<TerraIndigenaModel>;
-        _aldeias = results[5] as List<AldeiaModel>;
+        _tis = results[3] as List<TerraIndigenaModel>;
+        _aldeias = results[4] as List<AldeiaModel>;
         _carregando = false;
       });
     } catch (e) {
@@ -87,6 +93,21 @@ class _InstituicoesPageState extends ConsumerState<InstituicoesPage> {
   }
 
   Future<void> _abrirFormulario({InstituicaoModel? existente}) async {
+    final repo = ref.read(cadastroRepositoryProvider);
+    // Recarrega TIs e Aldeias para garantir menus suspensos atualizados
+    try {
+      final refResults = await Future.wait([
+        repo.listarTerrasIndigenas(),
+        repo.listarAldeias(),
+      ]);
+      if (mounted) {
+        setState(() {
+          _tis = refResults[0] as List<TerraIndigenaModel>;
+          _aldeias = refResults[1] as List<AldeiaModel>;
+        });
+      }
+    } catch (_) {}
+
     final formKey = GlobalKey<FormState>();
     String tipo = existente?.tipo ?? 'ESCOLA';
     final nomeCtrl = TextEditingController(text: existente?.nome ?? '');
@@ -105,12 +126,21 @@ class _InstituicoesPageState extends ConsumerState<InstituicoesPage> {
     );
     final obsCtrl = TextEditingController(text: existente?.observacoes ?? '');
 
-    String? paisId = existente?.paisId ?? (_paises.isNotEmpty ? _paises.first.id : null);
+    String? paisId = existente?.paisId ?? _idBrasil(_paises);
     String? estadoId = existente?.estadoId;
     String? municipioId = existente?.municipioId;
-    String? tiId = existente?.terraIndigenaId;
-    String? aldeiaId = existente?.aldeiaId;
+    String? tiId = existente?.terraIndigenaId; // padrão null = "Não vinculada"
+    String? aldeiaId = existente?.aldeiaId; // padrão null = "Não vinculada"
     bool coordRestrita = existente?.coordenadaRestrita ?? false;
+
+    List<RefResumoModel> estadosPais = paisId != null
+        ? await repo.listarEstados(paisId: paisId)
+        : List<RefResumoModel>.from(_estados);
+    List<RefResumoModel> municipiosEstado = estadoId != null
+        ? await repo.listarMunicipios(estadoId: estadoId)
+        : const [];
+
+    if (!mounted) return;
 
     final salvou = await showDialog<bool>(
       context: context,
@@ -127,6 +157,7 @@ class _InstituicoesPageState extends ConsumerState<InstituicoesPage> {
                   children: [
                     DropdownButtonFormField<String>(
                       initialValue: tipo,
+                      isExpanded: true,
                       decoration: const InputDecoration(labelText: 'Tipo de Instituição *'),
                       items: _tipos
                           .map(
@@ -240,60 +271,125 @@ class _InstituicoesPageState extends ConsumerState<InstituicoesPage> {
                     ),
                     const SizedBox(height: 6),
                     DropdownButtonFormField<String?>(
-                      initialValue: paisId,
+                      key: ValueKey('inst_pais_$paisId'),
+                      initialValue: _paises.any((p) => p.id == paisId) ? paisId : null,
+                      isExpanded: true,
                       decoration: const InputDecoration(labelText: 'País'),
                       items: [
                         const DropdownMenuItem<String?>(value: null, child: Text('Não informado')),
                         ..._paises.map(
-                          (p) => DropdownMenuItem<String?>(value: p.id, child: Text(p.nome)),
+                          (p) => DropdownMenuItem<String?>(
+                            value: p.id,
+                            child: Text(p.nome, overflow: TextOverflow.ellipsis),
+                          ),
                         ),
                       ],
-                      onChanged: (v) => setDialogState(() => paisId = v),
+                      onChanged: (v) async {
+                        setDialogState(() {
+                          paisId = v;
+                          estadoId = null;
+                          municipioId = null;
+                          estadosPais = const [];
+                          municipiosEstado = const [];
+                        });
+                        if (v != null) {
+                          final ests = await repo.listarEstados(paisId: v);
+                          setDialogState(() => estadosPais = ests);
+                        }
+                      },
                     ),
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String?>(
-                      initialValue: estadoId,
-                      decoration: const InputDecoration(labelText: 'Estado'),
+                      key: ValueKey('inst_uf_${paisId}_${estadosPais.length}_$estadoId'),
+                      initialValue:
+                          estadosPais.any((e) => e.id == estadoId) ? estadoId : null,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Estado (UF)'),
                       items: [
                         const DropdownMenuItem<String?>(value: null, child: Text('Não informado')),
-                        ..._estados.map(
-                          (e) => DropdownMenuItem<String?>(value: e.id, child: Text(e.nome)),
+                        ...estadosPais.map(
+                          (e) => DropdownMenuItem<String?>(
+                            value: e.id,
+                            child: Text(e.nome, overflow: TextOverflow.ellipsis),
+                          ),
                         ),
                       ],
-                      onChanged: (v) => setDialogState(() => estadoId = v),
+                      onChanged: (v) async {
+                        setDialogState(() {
+                          estadoId = v;
+                          municipioId = null;
+                          municipiosEstado = const [];
+                        });
+                        if (v != null) {
+                          final muns = await repo.listarMunicipios(estadoId: v);
+                          setDialogState(() => municipiosEstado = muns);
+                        }
+                      },
                     ),
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String?>(
-                      initialValue: municipioId,
-                      decoration: const InputDecoration(labelText: 'Município'),
+                      key: ValueKey('inst_mun_${estadoId}_${municipiosEstado.length}_$municipioId'),
+                      initialValue: municipiosEstado.any((m) => m.id == municipioId)
+                          ? municipioId
+                          : null,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        labelText: 'Município',
+                        helperText: estadoId == null
+                            ? 'Selecione primeiro o Estado (UF)'
+                            : null,
+                      ),
                       items: [
                         const DropdownMenuItem<String?>(value: null, child: Text('Não informado')),
-                        ..._municipios.map(
-                          (m) => DropdownMenuItem<String?>(value: m.id, child: Text(m.nome)),
+                        ...municipiosEstado.map(
+                          (m) => DropdownMenuItem<String?>(
+                            value: m.id,
+                            child: Text(m.nome, overflow: TextOverflow.ellipsis),
+                          ),
                         ),
                       ],
                       onChanged: (v) => setDialogState(() => municipioId = v),
                     ),
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String?>(
-                      initialValue: tiId,
-                      decoration: const InputDecoration(labelText: 'Terra Indígena (opcional)'),
+                      key: ValueKey('inst_ti_${_tis.length}_$tiId'),
+                      initialValue: _tis.any((t) => t.id == tiId) ? tiId : null,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        labelText: 'Terra Indígena (opcional)',
+                        helperText: _tis.isEmpty
+                            ? 'Padrão: Não vinculada (nenhuma TI cadastrada ainda)'
+                            : null,
+                      ),
                       items: [
                         const DropdownMenuItem<String?>(value: null, child: Text('Não vinculada')),
                         ..._tis.map(
-                          (ti) => DropdownMenuItem<String?>(value: ti.id, child: Text(ti.nome)),
+                          (ti) => DropdownMenuItem<String?>(
+                            value: ti.id,
+                            child: Text(ti.nome, overflow: TextOverflow.ellipsis),
+                          ),
                         ),
                       ],
                       onChanged: (v) => setDialogState(() => tiId = v),
                     ),
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String?>(
-                      initialValue: aldeiaId,
-                      decoration: const InputDecoration(labelText: 'Aldeia (opcional)'),
+                      key: ValueKey('inst_aldeia_${_aldeias.length}_$aldeiaId'),
+                      initialValue: _aldeias.any((a) => a.id == aldeiaId) ? aldeiaId : null,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        labelText: 'Aldeia (opcional)',
+                        helperText: _aldeias.isEmpty
+                            ? 'Padrão: Não vinculada (nenhuma Aldeia cadastrada ainda)'
+                            : null,
+                      ),
                       items: [
                         const DropdownMenuItem<String?>(value: null, child: Text('Não vinculada')),
                         ..._aldeias.map(
-                          (a) => DropdownMenuItem<String?>(value: a.id, child: Text(a.nome)),
+                          (a) => DropdownMenuItem<String?>(
+                            value: a.id,
+                            child: Text(a.nome, overflow: TextOverflow.ellipsis),
+                          ),
                         ),
                       ],
                       onChanged: (v) => setDialogState(() => aldeiaId = v),
@@ -349,7 +445,6 @@ class _InstituicoesPageState extends ConsumerState<InstituicoesPage> {
                   'observacoes': obsCtrl.text.trim().isEmpty ? null : obsCtrl.text.trim(),
                 };
 
-                final repo = ref.read(cadastroRepositoryProvider);
                 try {
                   if (existente == null) {
                     await repo.criarInstituicao(payload);

@@ -1,8 +1,10 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../../core/auth/auth_provider.dart';
+import '../../../../core/utils/date_br.dart';
 import '../../data/models/instituicao_model.dart';
 import '../../data/models/pais_model.dart';
 import '../../data/models/pessoa_migracao_model.dart';
@@ -87,11 +89,11 @@ class _MigracoesPageState extends ConsumerState<MigracoesPage> {
     }
   }
 
-  Future<void> _selecionarData(
+  Future<void> _selecionarDataBr(
     BuildContext ctx,
     TextEditingController ctrl,
   ) async {
-    final inicial = DateTime.tryParse(ctrl.text) ?? DateTime.now();
+    final inicial = DateBr.parse(ctrl.text) ?? DateTime.now();
     final escolhida = await showDatePicker(
       context: ctx,
       initialDate: inicial,
@@ -99,13 +101,59 @@ class _MigracoesPageState extends ConsumerState<MigracoesPage> {
       lastDate: DateTime(2100),
     );
     if (escolhida != null) {
-      final mm = escolhida.month.toString().padLeft(2, '0');
-      final dd = escolhida.day.toString().padLeft(2, '0');
-      ctrl.text = '${escolhida.year}-$mm-$dd';
+      ctrl.text = DateBr.formatar(escolhida);
     }
   }
 
   Future<void> _abrirFormulario({PessoaMigracaoModel? existente}) async {
+    final repo = ref.read(cadastroRepositoryProvider);
+    // Recarrega pessoas, países e instituições para refletir cadastros recentes
+    try {
+      final atualizados = await Future.wait([
+        repo.listarPessoas(),
+        repo.listarPaises(),
+        repo.listarInstituicoes(),
+      ]);
+      if (mounted) {
+        setState(() {
+          _pessoas = atualizados[0] as List<PessoaResumoModel>;
+          _paises = atualizados[1] as List<PaisModel>;
+          _instituicoes = atualizados[2] as List<InstituicaoModel>;
+        });
+      }
+    } catch (_) {}
+
+    if (!mounted) return;
+
+    if (existente == null && _pessoas.isEmpty) {
+      final irParaCadastro = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Nenhuma Pessoa Cadastrada'),
+          content: const Text(
+            'Para criar um registro de Migração Indígena, é necessário cadastrar '
+            'primeiro a pessoa no módulo "Pessoas". Deseja ir para o cadastro de pessoa agora?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Agora não'),
+            ),
+            FilledButton.icon(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              icon: const Icon(Icons.person_add_outlined),
+              label: const Text('Cadastrar Pessoa'),
+            ),
+          ],
+        ),
+      );
+      if (irParaCadastro == true && mounted) {
+        await context.push('/cadastro/pessoas/novo');
+        await _carregarTudo();
+      }
+      return;
+    }
+
     final formKey = GlobalKey<FormState>();
     String? pessoaId =
         existente?.pessoaId ?? (_pessoas.isNotEmpty ? _pessoas.first.id : null);
@@ -117,11 +165,13 @@ class _MigracoesPageState extends ConsumerState<MigracoesPage> {
     bool acnurOim = existente?.acompanhamentoAcnurOim ?? false;
 
     final cidadeCtrl = TextEditingController(text: existente?.cidadeOrigem ?? '');
-    final dataEntradaCtrl = TextEditingController(text: existente?.dataEntrada ?? '');
+    final dataEntradaCtrl = TextEditingController(text: DateBr.isoParaBr(existente?.dataEntrada));
     final pontoEntradaCtrl = TextEditingController(text: existente?.pontoEntrada ?? '');
     final docNumeroCtrl = TextEditingController(text: existente?.documentoNumero ?? '');
-    final docValidadeCtrl = TextEditingController(text: existente?.documentoValidade ?? '');
-    final dataAcolhimentoCtrl = TextEditingController(text: existente?.dataAcolhimento ?? '');
+    final docValidadeCtrl =
+        TextEditingController(text: DateBr.isoParaBr(existente?.documentoValidade));
+    final dataAcolhimentoCtrl =
+        TextEditingController(text: DateBr.isoParaBr(existente?.dataAcolhimento));
     final obsCtrl = TextEditingController(text: existente?.observacoes ?? '');
 
     final salvou = await showDialog<bool>(
@@ -140,13 +190,14 @@ class _MigracoesPageState extends ConsumerState<MigracoesPage> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     DropdownButtonFormField<String?>(
-                      initialValue: pessoaId,
+                      initialValue: _pessoas.any((p) => p.id == pessoaId) ? pessoaId : null,
+                      isExpanded: true,
                       decoration: const InputDecoration(labelText: 'Pessoa Indígena *'),
                       items: _pessoas
                           .map(
                             (p) => DropdownMenuItem<String?>(
                               value: p.id,
-                              child: Text(p.nomeExibicao),
+                              child: Text(p.nomeExibicao, overflow: TextOverflow.ellipsis),
                             ),
                           )
                           .toList(),
@@ -157,7 +208,8 @@ class _MigracoesPageState extends ConsumerState<MigracoesPage> {
                     ),
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String?>(
-                      initialValue: paisOrigemId,
+                      initialValue: _paises.any((p) => p.id == paisOrigemId) ? paisOrigemId : null,
+                      isExpanded: true,
                       decoration: const InputDecoration(labelText: 'País de Origem *'),
                       items: _paises
                           .map(
@@ -185,12 +237,14 @@ class _MigracoesPageState extends ConsumerState<MigracoesPage> {
                           child: TextFormField(
                             controller: dataEntradaCtrl,
                             decoration: InputDecoration(
-                              labelText: 'Data de Entrada (AAAA-MM-DD)',
+                              labelText: 'Data de Entrada (DD/MM/AAAA)',
+                              hintText: 'Ex.: 15/03/2025',
                               suffixIcon: IconButton(
                                 icon: const Icon(Icons.calendar_today_outlined),
-                                onPressed: () => _selecionarData(ctx, dataEntradaCtrl),
+                                onPressed: () => _selecionarDataBr(ctx, dataEntradaCtrl),
                               ),
                             ),
+                            validator: (v) => DateBr.validar(v),
                           ),
                         ),
                         const SizedBox(width: 10),
@@ -208,6 +262,7 @@ class _MigracoesPageState extends ConsumerState<MigracoesPage> {
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String?>(
                       initialValue: situacao,
+                      isExpanded: true,
                       decoration: const InputDecoration(labelText: 'Situação Migratória'),
                       items: [
                         const DropdownMenuItem<String?>(
@@ -223,6 +278,7 @@ class _MigracoesPageState extends ConsumerState<MigracoesPage> {
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String?>(
                       initialValue: docTipo,
+                      isExpanded: true,
                       decoration: const InputDecoration(labelText: 'Documento Migratório'),
                       items: [
                         const DropdownMenuItem<String?>(
@@ -250,19 +306,22 @@ class _MigracoesPageState extends ConsumerState<MigracoesPage> {
                           child: TextFormField(
                             controller: docValidadeCtrl,
                             decoration: InputDecoration(
-                              labelText: 'Validade (AAAA-MM-DD)',
+                              labelText: 'Validade (DD/MM/AAAA)',
                               suffixIcon: IconButton(
                                 icon: const Icon(Icons.calendar_today_outlined),
-                                onPressed: () => _selecionarData(ctx, docValidadeCtrl),
+                                onPressed: () => _selecionarDataBr(ctx, docValidadeCtrl),
                               ),
                             ),
+                            validator: (v) => DateBr.validar(v),
                           ),
                         ),
                       ],
                     ),
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String?>(
-                      initialValue: abrigoId,
+                      initialValue:
+                          _instituicoes.any((i) => i.id == abrigoId) ? abrigoId : null,
+                      isExpanded: true,
                       decoration: const InputDecoration(
                         labelText: 'Abrigo / Instituição de Acolhimento',
                       ),
@@ -274,7 +333,7 @@ class _MigracoesPageState extends ConsumerState<MigracoesPage> {
                         ..._instituicoes.map(
                           (i) => DropdownMenuItem<String?>(
                             value: i.id,
-                            child: Text('${i.nome} (${i.tipo})'),
+                            child: Text('${i.nome} (${i.tipo})', overflow: TextOverflow.ellipsis),
                           ),
                         ),
                       ],
@@ -284,12 +343,13 @@ class _MigracoesPageState extends ConsumerState<MigracoesPage> {
                     TextFormField(
                       controller: dataAcolhimentoCtrl,
                       decoration: InputDecoration(
-                        labelText: 'Data de Acolhimento (AAAA-MM-DD)',
+                        labelText: 'Data de Acolhimento (DD/MM/AAAA)',
                         suffixIcon: IconButton(
                           icon: const Icon(Icons.calendar_today_outlined),
-                          onPressed: () => _selecionarData(ctx, dataAcolhimentoCtrl),
+                          onPressed: () => _selecionarDataBr(ctx, dataAcolhimentoCtrl),
                         ),
                       ),
+                      validator: (v) => DateBr.validar(v),
                     ),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
@@ -320,26 +380,22 @@ class _MigracoesPageState extends ConsumerState<MigracoesPage> {
                   if (existente == null) 'pessoa_id': pessoaId,
                   'pais_origem_id': paisOrigemId,
                   'cidade_origem': cidadeCtrl.text.trim().isEmpty ? null : cidadeCtrl.text.trim(),
-                  'data_entrada':
-                      dataEntradaCtrl.text.trim().isEmpty ? null : dataEntradaCtrl.text.trim(),
+                  'data_entrada': DateBr.brParaIso(dataEntradaCtrl.text),
                   'ponto_entrada':
                       pontoEntradaCtrl.text.trim().isEmpty ? null : pontoEntradaCtrl.text.trim(),
                   'situacao_migratoria': situacao,
                   'documento_tipo': docTipo,
-                  'documento_numero': (docTipo == 'SEM_DOCUMENTO' || docNumeroCtrl.text.trim().isEmpty)
-                      ? null
-                      : docNumeroCtrl.text.trim(),
-                  'documento_validade':
-                      docValidadeCtrl.text.trim().isEmpty ? null : docValidadeCtrl.text.trim(),
+                  'documento_numero':
+                      (docTipo == 'SEM_DOCUMENTO' || docNumeroCtrl.text.trim().isEmpty)
+                          ? null
+                          : docNumeroCtrl.text.trim(),
+                  'documento_validade': DateBr.brParaIso(docValidadeCtrl.text),
                   'instituicao_acolhimento_id': abrigoId,
-                  'data_acolhimento': dataAcolhimentoCtrl.text.trim().isEmpty
-                      ? null
-                      : dataAcolhimentoCtrl.text.trim(),
+                  'data_acolhimento': DateBr.brParaIso(dataAcolhimentoCtrl.text),
                   'acompanhamento_acnur_oim': acnurOim,
                   'observacoes': obsCtrl.text.trim().isEmpty ? null : obsCtrl.text.trim(),
                 };
 
-                final repo = ref.read(cadastroRepositoryProvider);
                 try {
                   if (existente == null) {
                     await repo.criarMigracao(payload);
@@ -414,7 +470,7 @@ class _MigracoesPageState extends ConsumerState<MigracoesPage> {
       ),
       floatingActionButton: podeEscrever
           ? FloatingActionButton.extended(
-              onPressed: _pessoas.isEmpty ? null : () => _abrirFormulario(),
+              onPressed: () => _abrirFormulario(),
               icon: const Icon(Icons.add),
               label: const Text('Novo Registro'),
             )
@@ -487,6 +543,8 @@ class _MigracoesPageState extends ConsumerState<MigracoesPage> {
                               final sub = [
                                 if (item.paisOrigem != null) 'Origem: ${item.paisOrigem!.nome}',
                                 _labelSituacao(item.situacaoMigratoria),
+                                if (item.dataEntrada != null)
+                                  'Entrada: ${DateBr.isoParaBr(item.dataEntrada)}',
                                 if (item.documentoTipo != null)
                                   '${item.documentoTipo}${item.documentoNumero != null ? ": ${item.documentoNumero}" : ""}',
                                 if (item.instituicaoAcolhimento != null)

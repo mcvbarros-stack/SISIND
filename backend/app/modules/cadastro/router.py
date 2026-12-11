@@ -134,7 +134,7 @@ async def criar_estado(
 @router.get("/municipios", response_model=list[MunicipioRead])
 async def listar_municipios(
     estado_id: uuid.UUID | None = None,
-    limit: int = Query(default=100, ge=1, le=500),
+    limit: int = Query(default=100, ge=1, le=1000),
     offset: int = Query(default=0, ge=0),
     _user: TokenPayload = Depends(require_permission("cadastro:read")),
     service: CadastroService = Depends(get_service),

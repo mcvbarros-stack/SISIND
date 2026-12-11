@@ -22,7 +22,6 @@ class _AldeiasPageState extends ConsumerState<AldeiasPage> {
   List<TerraIndigenaModel> _tis = const [];
   List<PaisModel> _paises = const [];
   List<RefResumoModel> _estados = const [];
-  List<RefResumoModel> _municipios = const [];
 
   static const _contextos = <MapEntry<String, String>>[
     MapEntry('TERRA_INDIGENA', 'Dentro de Terra Indígena'),
@@ -37,6 +36,15 @@ class _AldeiasPageState extends ConsumerState<AldeiasPage> {
     _carregarTudo();
   }
 
+  String? _idBrasil(List<PaisModel> paises) {
+    for (final p in paises) {
+      if (p.codigoIso.toUpperCase() == 'BRA' || p.nome.toLowerCase() == 'brasil') {
+        return p.id;
+      }
+    }
+    return paises.isNotEmpty ? paises.first.id : null;
+  }
+
   Future<void> _carregarTudo() async {
     setState(() {
       _carregando = true;
@@ -49,7 +57,6 @@ class _AldeiasPageState extends ConsumerState<AldeiasPage> {
         repo.listarTerrasIndigenas(),
         repo.listarPaises(),
         repo.listarEstados(),
-        repo.listarMunicipios(),
       ]);
       if (!mounted) return;
       setState(() {
@@ -57,7 +64,6 @@ class _AldeiasPageState extends ConsumerState<AldeiasPage> {
         _tis = results[1] as List<TerraIndigenaModel>;
         _paises = results[2] as List<PaisModel>;
         _estados = results[3] as List<RefResumoModel>;
-        _municipios = results[4] as List<RefResumoModel>;
         _carregando = false;
       });
     } catch (e) {
@@ -70,6 +76,15 @@ class _AldeiasPageState extends ConsumerState<AldeiasPage> {
   }
 
   Future<void> _abrirFormulario({AldeiaModel? existente}) async {
+    final repo = ref.read(cadastroRepositoryProvider);
+    // Garante lista atualizada de Terras Indígenas antes de abrir o menu suspenso
+    try {
+      final tisAtualizadas = await repo.listarTerrasIndigenas();
+      if (mounted) {
+        setState(() => _tis = tisAtualizadas);
+      }
+    } catch (_) {}
+
     final formKey = GlobalKey<FormState>();
     final nomeCtrl = TextEditingController(text: existente?.nome ?? '');
     final funaiCtrl = TextEditingController(text: existente?.codigoFunai ?? '');
@@ -89,12 +104,20 @@ class _AldeiasPageState extends ConsumerState<AldeiasPage> {
     final obsCtrl = TextEditingController(text: existente?.observacoes ?? '');
 
     String? tiId = existente?.terraIndigenaId;
-    String? paisId = existente?.paisId ?? (_paises.isNotEmpty ? _paises.first.id : null);
+    String? paisId = existente?.paisId ?? _idBrasil(_paises);
     String? estadoId = existente?.estadoId;
-    String? municipioId =
-        existente?.municipioId ?? (_municipios.isNotEmpty ? _municipios.first.id : null);
+    String? municipioId = existente?.municipioId;
     String contexto = existente?.contextoTerritorial ?? 'TERRA_INDIGENA';
     bool coordRestrita = existente?.coordenadaRestrita ?? true;
+
+    List<RefResumoModel> estadosPais = paisId != null
+        ? await repo.listarEstados(paisId: paisId)
+        : List<RefResumoModel>.from(_estados);
+    List<RefResumoModel> municipiosEstado = estadoId != null
+        ? await repo.listarMunicipios(estadoId: estadoId)
+        : const [];
+
+    if (!mounted) return;
 
     final salvou = await showDialog<bool>(
       context: context,
@@ -135,15 +158,25 @@ class _AldeiasPageState extends ConsumerState<AldeiasPage> {
                     ),
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String?>(
-                      initialValue: tiId,
-                      decoration: const InputDecoration(labelText: 'Terra Indígena (opcional)'),
+                      key: ValueKey('aldeia_ti_${_tis.length}_$tiId'),
+                      initialValue: _tis.any((t) => t.id == tiId) ? tiId : null,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        labelText: 'Terra Indígena (opcional)',
+                        helperText: _tis.isEmpty
+                            ? 'Nenhuma Terra Indígena cadastrada ainda — cadastre em "Terras Indígenas"'
+                            : null,
+                      ),
                       items: [
                         const DropdownMenuItem<String?>(
                           value: null,
                           child: Text('Fora de Terra Indígena / Não vinculada'),
                         ),
                         ..._tis.map(
-                          (ti) => DropdownMenuItem<String?>(value: ti.id, child: Text(ti.nome)),
+                          (ti) => DropdownMenuItem<String?>(
+                            value: ti.id,
+                            child: Text(ti.nome, overflow: TextOverflow.ellipsis),
+                          ),
                         ),
                       ],
                       onChanged: (v) => setDialogState(() => tiId = v),
@@ -151,6 +184,7 @@ class _AldeiasPageState extends ConsumerState<AldeiasPage> {
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String>(
                       initialValue: contexto,
+                      isExpanded: true,
                       decoration: const InputDecoration(labelText: 'Contexto Territorial'),
                       items: _contextos
                           .map((c) => DropdownMenuItem(value: c.key, child: Text(c.value)))
@@ -187,30 +221,90 @@ class _AldeiasPageState extends ConsumerState<AldeiasPage> {
                       value: coordRestrita,
                       onChanged: (v) => setDialogState(() => coordRestrita = v),
                     ),
-                    DropdownButtonFormField<String>(
-                      initialValue: paisId,
+                    DropdownButtonFormField<String?>(
+                      key: ValueKey('aldeia_pais_$paisId'),
+                      initialValue: _paises.any((p) => p.id == paisId) ? paisId : null,
+                      isExpanded: true,
                       decoration: const InputDecoration(labelText: 'País'),
                       items: _paises
-                          .map((p) => DropdownMenuItem(value: p.id, child: Text(p.nome)))
+                          .map(
+                            (p) => DropdownMenuItem<String?>(
+                              value: p.id,
+                              child: Text(p.nome, overflow: TextOverflow.ellipsis),
+                            ),
+                          )
                           .toList(),
-                      onChanged: (v) => setDialogState(() => paisId = v),
+                      onChanged: (v) async {
+                        setDialogState(() {
+                          paisId = v;
+                          estadoId = null;
+                          municipioId = null;
+                          estadosPais = const [];
+                          municipiosEstado = const [];
+                        });
+                        if (v != null) {
+                          final ests = await repo.listarEstados(paisId: v);
+                          setDialogState(() => estadosPais = ests);
+                        }
+                      },
                     ),
                     const SizedBox(height: 10),
-                    DropdownButtonFormField<String>(
-                      initialValue: estadoId,
-                      decoration: const InputDecoration(labelText: 'Estado (UF)'),
-                      items: _estados
-                          .map((e) => DropdownMenuItem(value: e.id, child: Text(e.nome)))
-                          .toList(),
-                      onChanged: (v) => setDialogState(() => estadoId = v),
+                    DropdownButtonFormField<String?>(
+                      key: ValueKey('aldeia_uf_${paisId}_${estadosPais.length}_$estadoId'),
+                      initialValue:
+                          estadosPais.any((e) => e.id == estadoId) ? estadoId : null,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Estado (UF) *'),
+                      items: [
+                        const DropdownMenuItem<String?>(
+                          value: null,
+                          child: Text('Selecione o estado'),
+                        ),
+                        ...estadosPais.map(
+                          (e) => DropdownMenuItem<String?>(
+                            value: e.id,
+                            child: Text(e.nome, overflow: TextOverflow.ellipsis),
+                          ),
+                        ),
+                      ],
+                      validator: (v) => v == null ? 'Selecione o estado' : null,
+                      onChanged: (v) async {
+                        setDialogState(() {
+                          estadoId = v;
+                          municipioId = null;
+                          municipiosEstado = const [];
+                        });
+                        if (v != null) {
+                          final muns = await repo.listarMunicipios(estadoId: v);
+                          setDialogState(() => municipiosEstado = muns);
+                        }
+                      },
                     ),
                     const SizedBox(height: 10),
-                    DropdownButtonFormField<String>(
-                      initialValue: municipioId,
-                      decoration: const InputDecoration(labelText: 'Município *'),
-                      items: _municipios
-                          .map((m) => DropdownMenuItem(value: m.id, child: Text(m.nome)))
-                          .toList(),
+                    DropdownButtonFormField<String?>(
+                      key: ValueKey('aldeia_mun_${estadoId}_${municipiosEstado.length}_$municipioId'),
+                      initialValue: municipiosEstado.any((m) => m.id == municipioId)
+                          ? municipioId
+                          : null,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        labelText: 'Município *',
+                        helperText: estadoId == null
+                            ? 'Selecione primeiro o Estado (UF)'
+                            : null,
+                      ),
+                      items: [
+                        const DropdownMenuItem<String?>(
+                          value: null,
+                          child: Text('Selecione o município'),
+                        ),
+                        ...municipiosEstado.map(
+                          (m) => DropdownMenuItem<String?>(
+                            value: m.id,
+                            child: Text(m.nome, overflow: TextOverflow.ellipsis),
+                          ),
+                        ),
+                      ],
                       validator: (v) => v == null ? 'Selecione o município' : null,
                       onChanged: (v) => setDialogState(() => municipioId = v),
                     ),
@@ -266,7 +360,6 @@ class _AldeiasPageState extends ConsumerState<AldeiasPage> {
             FilledButton(
               onPressed: () async {
                 if (!formKey.currentState!.validate()) return;
-                final repo = ref.read(cadastroRepositoryProvider);
                 final payload = <String, dynamic>{
                   'nome': nomeCtrl.text.trim(),
                   'codigo_funai': funaiCtrl.text.trim().isEmpty ? null : funaiCtrl.text.trim(),
@@ -286,12 +379,19 @@ class _AldeiasPageState extends ConsumerState<AldeiasPage> {
                       internetCtrl.text.trim().isEmpty ? null : internetCtrl.text.trim(),
                   'observacoes': obsCtrl.text.trim().isEmpty ? null : obsCtrl.text.trim(),
                 };
-                if (existente == null) {
-                  await repo.criarAldeia(payload);
-                } else {
-                  await repo.atualizarAldeia(existente.id, payload);
+                try {
+                  if (existente == null) {
+                    await repo.criarAldeia(payload);
+                  } else {
+                    await repo.atualizarAldeia(existente.id, payload);
+                  }
+                  if (ctx.mounted) Navigator.pop(ctx, true);
+                } catch (e) {
+                  if (!ctx.mounted) return;
+                  ScaffoldMessenger.of(ctx).showSnackBar(
+                    SnackBar(content: Text('Erro ao salvar aldeia: $e')),
+                  );
                 }
-                if (ctx.mounted) Navigator.pop(ctx, true);
               },
               child: const Text('Salvar'),
             ),
@@ -326,7 +426,16 @@ class _AldeiasPageState extends ConsumerState<AldeiasPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Aldeias e Comunidades')),
+      appBar: AppBar(
+        title: const Text('Aldeias e Comunidades'),
+        actions: [
+          IconButton(
+            tooltip: 'Atualizar',
+            icon: const Icon(Icons.refresh),
+            onPressed: _carregarTudo,
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _abrirFormulario(),
         icon: const Icon(Icons.add_location_alt_outlined),

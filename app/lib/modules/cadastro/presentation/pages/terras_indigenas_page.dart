@@ -20,12 +20,20 @@ class _TerrasIndigenasPageState extends ConsumerState<TerrasIndigenasPage> {
   List<TerraIndigenaModel> _itens = const [];
   List<PaisModel> _paises = const [];
   List<RefResumoModel> _estados = const [];
-  List<RefResumoModel> _municipios = const [];
 
   @override
   void initState() {
     super.initState();
     _carregarTudo();
+  }
+
+  String? _idBrasil(List<PaisModel> paises) {
+    for (final p in paises) {
+      if (p.codigoIso.toUpperCase() == 'BRA' || p.nome.toLowerCase() == 'brasil') {
+        return p.id;
+      }
+    }
+    return paises.isNotEmpty ? paises.first.id : null;
   }
 
   Future<void> _carregarTudo() async {
@@ -39,14 +47,12 @@ class _TerrasIndigenasPageState extends ConsumerState<TerrasIndigenasPage> {
         repo.listarTerrasIndigenas(busca: _busca),
         repo.listarPaises(),
         repo.listarEstados(),
-        repo.listarMunicipios(),
       ]);
       if (!mounted) return;
       setState(() {
         _itens = results[0] as List<TerraIndigenaModel>;
         _paises = results[1] as List<PaisModel>;
         _estados = results[2] as List<RefResumoModel>;
-        _municipios = results[3] as List<RefResumoModel>;
         _carregando = false;
       });
     } catch (e) {
@@ -71,9 +77,8 @@ class _TerrasIndigenasPageState extends ConsumerState<TerrasIndigenasPage> {
     final crFunaiCtrl = TextEditingController(text: existente?.crFunai ?? '');
     final obsCtrl = TextEditingController(text: existente?.observacoes ?? '');
 
-    String? paisId = existente?.paisId ?? (_paises.isNotEmpty ? _paises.first.id : null);
+    String? paisId = existente?.paisId ?? _idBrasil(_paises);
     final estadoIds = <String>{...?existente?.estados.map((e) => e.id)};
-    final municipioIds = <String>{...?existente?.municipios.map((m) => m.id)};
 
     final salvou = await showDialog<bool>(
       context: context,
@@ -114,19 +119,29 @@ class _TerrasIndigenasPageState extends ConsumerState<TerrasIndigenasPage> {
                       ],
                     ),
                     const SizedBox(height: 10),
-                    DropdownButtonFormField<String>(
-                      initialValue: paisId,
+                    DropdownButtonFormField<String?>(
+                      initialValue: _paises.any((p) => p.id == paisId) ? paisId : null,
+                      isExpanded: true,
                       decoration: const InputDecoration(labelText: 'País'),
                       items: _paises
-                          .map((p) => DropdownMenuItem(value: p.id, child: Text(p.nome)))
+                          .map(
+                            (p) => DropdownMenuItem<String?>(
+                              value: p.id,
+                              child: Text(p.nome, overflow: TextOverflow.ellipsis),
+                            ),
+                          )
                           .toList(),
                       onChanged: (v) => setDialogState(() => paisId = v),
                     ),
                     const SizedBox(height: 10),
-                    Text('Estados abrangidos (múltipla escolha):',
-                        style: Theme.of(ctx).textTheme.labelLarge),
+                    Text(
+                      'Estados abrangidos (múltipla escolha):',
+                      style: Theme.of(ctx).textTheme.labelLarge,
+                    ),
+                    const SizedBox(height: 6),
                     Wrap(
                       spacing: 6,
+                      runSpacing: 6,
                       children: _estados.map((uf) {
                         final selected = estadoIds.contains(uf.id);
                         return FilterChip(
@@ -142,28 +157,6 @@ class _TerrasIndigenasPageState extends ConsumerState<TerrasIndigenasPage> {
                         );
                       }).toList(),
                     ),
-                    if (_municipios.isNotEmpty) ...[
-                      const SizedBox(height: 10),
-                      Text('Municípios abrangidos (múltipla escolha):',
-                          style: Theme.of(ctx).textTheme.labelLarge),
-                      Wrap(
-                        spacing: 6,
-                        children: _municipios.take(30).map((m) {
-                          final selected = municipioIds.contains(m.id);
-                          return FilterChip(
-                            label: Text(m.nome),
-                            selected: selected,
-                            onSelected: (v) => setDialogState(() {
-                              if (v) {
-                                municipioIds.add(m.id);
-                              } else {
-                                municipioIds.remove(m.id);
-                              }
-                            }),
-                          );
-                        }).toList(),
-                      ),
-                    ],
                     const SizedBox(height: 10),
                     Row(
                       children: [
@@ -206,9 +199,10 @@ class _TerrasIndigenasPageState extends ConsumerState<TerrasIndigenasPage> {
                     const SizedBox(height: 10),
                     TextFormField(
                       controller: obsCtrl,
-                      maxLines: 3,
+                      maxLines: 4,
                       decoration: const InputDecoration(
-                        labelText: 'Observações (abrangência intermunicipal, histórico, etc.)',
+                        labelText: 'Observações (municípios abrangidos, histórico fundiário, etc.)',
+                        alignLabelWithHint: true,
                       ),
                     ),
                   ],
@@ -228,7 +222,6 @@ class _TerrasIndigenasPageState extends ConsumerState<TerrasIndigenasPage> {
                   'codigo_ibge': ibgeCtrl.text.trim().isEmpty ? null : ibgeCtrl.text.trim(),
                   'pais_id': paisId,
                   'estado_ids': estadoIds.toList(),
-                  'municipio_ids': municipioIds.toList(),
                   'situacao_fundiaria':
                       situacaoCtrl.text.trim().isEmpty ? null : situacaoCtrl.text.trim(),
                   'modalidade':
@@ -237,12 +230,19 @@ class _TerrasIndigenasPageState extends ConsumerState<TerrasIndigenasPage> {
                   'cr_funai': crFunaiCtrl.text.trim().isEmpty ? null : crFunaiCtrl.text.trim(),
                   'observacoes': obsCtrl.text.trim().isEmpty ? null : obsCtrl.text.trim(),
                 };
-                if (existente == null) {
-                  await repo.criarTerraIndigena(payload);
-                } else {
-                  await repo.atualizarTerraIndigena(existente.id, payload);
+                try {
+                  if (existente == null) {
+                    await repo.criarTerraIndigena(payload);
+                  } else {
+                    await repo.atualizarTerraIndigena(existente.id, payload);
+                  }
+                  if (ctx.mounted) Navigator.pop(ctx, true);
+                } catch (e) {
+                  if (!ctx.mounted) return;
+                  ScaffoldMessenger.of(ctx).showSnackBar(
+                    SnackBar(content: Text('Erro ao salvar Terra Indígena: $e')),
+                  );
                 }
-                if (ctx.mounted) Navigator.pop(ctx, true);
               },
               child: const Text('Salvar'),
             ),
@@ -277,7 +277,16 @@ class _TerrasIndigenasPageState extends ConsumerState<TerrasIndigenasPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Terras Indígenas')),
+      appBar: AppBar(
+        title: const Text('Terras Indígenas'),
+        actions: [
+          IconButton(
+            tooltip: 'Atualizar',
+            icon: const Icon(Icons.refresh),
+            onPressed: _carregarTudo,
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _abrirFormulario(),
         icon: const Icon(Icons.add),
@@ -311,7 +320,6 @@ class _TerrasIndigenasPageState extends ConsumerState<TerrasIndigenasPage> {
                             itemBuilder: (ctx, i) {
                               final ti = _itens[i];
                               final ufs = ti.estados.map((e) => e.nome).join(', ');
-                              final muns = ti.municipios.map((m) => m.nome).join(', ');
                               return ListTile(
                                 title: Text(ti.nome),
                                 subtitle: Text(
@@ -319,7 +327,8 @@ class _TerrasIndigenasPageState extends ConsumerState<TerrasIndigenasPage> {
                                     if (ti.codigoFunai != null) 'FUNAI: ${ti.codigoFunai}',
                                     if (ti.codigoIbge != null) 'IBGE: ${ti.codigoIbge}',
                                     if (ufs.isNotEmpty) 'UF(s): $ufs',
-                                    if (muns.isNotEmpty) 'Município(s): $muns',
+                                    if (ti.observacoes != null && ti.observacoes!.isNotEmpty)
+                                      ti.observacoes!,
                                   ].join(' • '),
                                 ),
                                 trailing: Row(

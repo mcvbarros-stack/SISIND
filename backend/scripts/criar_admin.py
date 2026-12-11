@@ -1,4 +1,4 @@
-"""Cria o primeiro usuário administrador do SISIND via variáveis de ambiente ou prompt.
+"""Cria o primeiro usuário administrador do SISIND (ou redefine sua senha).
 
 Execução:
     cd backend
@@ -18,18 +18,46 @@ from app.core.security import gerar_hash_senha
 
 
 async def run() -> None:
-    nome = os.getenv("SISIND_ADMIN_NOME") or input("Nome do administrador: ").strip()
     email = (os.getenv("SISIND_ADMIN_EMAIL") or input("E-mail do administrador: ")).strip().lower()
-    senha = os.getenv("SISIND_ADMIN_SENHA") or getpass.getpass("Senha (mínimo 8 caracteres): ")
-
-    if len(senha) < 8:
-        raise SystemExit("Erro: a senha deve ter pelo menos 8 caracteres.")
 
     async with AsyncSessionLocal() as db:
-        existente = await db.execute(select(Usuario).where(func.lower(Usuario.email) == email))
-        if existente.scalar_one_or_none():
-            print(f"Usuário '{email}' já existe. Nenhuma alteração feita.")
+        res = await db.execute(select(Usuario).where(func.lower(Usuario.email) == email))
+        existente = res.scalar_one_or_none()
+
+        if existente:
+            resp = (
+                (
+                    os.getenv("SISIND_REDEFINIR_SENHA")
+                    or input(
+                        f"Usuário '{email}' já existe ({existente.nome}). "
+                        "Deseja redefinir a senha? (s/N): "
+                    )
+                )
+                .strip()
+                .lower()
+            )
+            if resp not in {"s", "sim", "y", "yes", "1", "true"}:
+                print("Nenhuma alteração feita.")
+                return
+
+            nova_senha = os.getenv("SISIND_ADMIN_SENHA") or getpass.getpass(
+                "Nova senha (mínimo 8 caracteres): "
+            )
+            if len(nova_senha) < 8:
+                raise SystemExit("Erro: a senha deve ter pelo menos 8 caracteres.")
+
+            existente.senha_hash = gerar_hash_senha(nova_senha)
+            existente.ativo = True
+            existente.excluido_em = None
+            await db.commit()
+            print(f"Senha do administrador '{email}' atualizada com sucesso.")
             return
+
+        nome = os.getenv("SISIND_ADMIN_NOME") or input("Nome do administrador: ").strip()
+        senha = os.getenv("SISIND_ADMIN_SENHA") or getpass.getpass("Senha (mínimo 8 caracteres): ")
+
+        if len(senha) < 8:
+            raise SystemExit("Erro: a senha deve ter pelo menos 8 caracteres.")
 
         admin = Usuario(
             nome=nome,

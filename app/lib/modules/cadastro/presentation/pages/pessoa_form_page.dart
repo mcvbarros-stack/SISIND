@@ -2,11 +2,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/utils/date_br.dart';
+import '../../data/models/aldeia_model.dart';
+import '../../data/models/pais_model.dart';
+import '../../data/models/terra_indigena_model.dart';
 import '../../data/repositories/cadastro_repository.dart';
+import '../../domain/entities/etnia.dart';
 
 /// Formulário de Cadastro de Pessoa com:
-/// - Bloco de Endereço contendo coordenadas geográficas (Latitude / Longitude)
-/// - Abertura condicional do bloco "Dados Indígenas" ao marcar Raça = "Indígena"
+/// - Data de nascimento no padrão brasileiro (`DD/MM/AAAA`)
+/// - Bloco de Endereço (com País, Estado, Município e GPS) visível para TODOS
+/// - Bloco condicional "Dados Indígenas" (com menus suspensos dos cadastros oficiais)
 class PessoaFormPage extends ConsumerStatefulWidget {
   const PessoaFormPage({super.key});
 
@@ -25,24 +31,37 @@ class _PessoaFormPageState extends ConsumerState<PessoaFormPage> {
   final _nomeMaeCtrl = TextEditingController();
   String? _racaCor;
 
-  // Endereço com coordenadas geográficas
+  // Endereço (para todas as pessoas)
   final _logradouroCtrl = TextEditingController();
   final _numeroCtrl = TextEditingController();
   final _bairroCtrl = TextEditingController();
   final _cepCtrl = TextEditingController();
   final _endLatCtrl = TextEditingController();
   final _endLngCtrl = TextEditingController();
+  String? _endPaisId;
+  String? _endEstadoId;
+  String? _endMunicipioId;
+  List<RefResumoModel> _endEstados = const [];
+  List<RefResumoModel> _endMunicipios = const [];
 
-  // Bloco condicional: Dados Indígenas (abre quando _racaCor == 'INDIGENA')
-  final _etniaNomeCtrl = TextEditingController();
-  final _terraIndigenaCtrl = TextEditingController();
-  final _aldeiaNomeCtrl = TextEditingController();
+  // Bloco condicional: Dados Indígenas (menus suspensos dos cadastros)
+  String? _indEtniaId;
+  String? _indTerraIndigenaId;
+  String? _indAldeiaId;
+  String? _indPaisId;
+  String? _indEstadoId;
+  String? _indMunicipioId;
+  List<RefResumoModel> _indEstados = const [];
+  List<RefResumoModel> _indMunicipios = const [];
   final _indLatCtrl = TextEditingController();
   final _indLngCtrl = TextEditingController();
-  final _indMunicipioCtrl = TextEditingController();
-  final _indEstadoCtrl = TextEditingController();
-  final _indPaisCtrl = TextEditingController(text: 'Brasil');
 
+  // Listas de referência carregadas da API
+  List<PaisModel> _paises = const [];
+  List<Etnia> _etnias = const [];
+  List<TerraIndigenaModel> _terrasIndigenas = const [];
+  List<AldeiaModel> _aldeias = const [];
+  bool _carregandoReferencias = true;
   bool _salvando = false;
 
   static const _racas = <MapEntry<String, String>>[
@@ -53,6 +72,12 @@ class _PessoaFormPageState extends ConsumerState<PessoaFormPage> {
     MapEntry('INDIGENA', 'Indígena'),
     MapEntry('NAO_DECLARADA', 'Não declarada'),
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    _carregarReferencias();
+  }
 
   @override
   void dispose() {
@@ -67,15 +92,109 @@ class _PessoaFormPageState extends ConsumerState<PessoaFormPage> {
     _cepCtrl.dispose();
     _endLatCtrl.dispose();
     _endLngCtrl.dispose();
-    _etniaNomeCtrl.dispose();
-    _terraIndigenaCtrl.dispose();
-    _aldeiaNomeCtrl.dispose();
     _indLatCtrl.dispose();
     _indLngCtrl.dispose();
-    _indMunicipioCtrl.dispose();
-    _indEstadoCtrl.dispose();
-    _indPaisCtrl.dispose();
     super.dispose();
+  }
+
+  String? _idBrasil(List<PaisModel> paises) {
+    for (final p in paises) {
+      if (p.codigoIso.toUpperCase() == 'BRA' || p.nome.toLowerCase() == 'brasil') {
+        return p.id;
+      }
+    }
+    return paises.isNotEmpty ? paises.first.id : null;
+  }
+
+  Future<void> _carregarReferencias() async {
+    setState(() => _carregandoReferencias = true);
+    try {
+      final repo = ref.read(cadastroRepositoryProvider);
+      final results = await Future.wait([
+        repo.listarPaises(),
+        repo.listarEtnias(),
+        repo.listarTerrasIndigenas(),
+        repo.listarAldeias(),
+      ]);
+      final paises = results[0] as List<PaisModel>;
+      final brasilId = _idBrasil(paises);
+      final estadosBrasil = brasilId != null
+          ? await repo.listarEstados(paisId: brasilId)
+          : const <RefResumoModel>[];
+
+      if (!mounted) return;
+      setState(() {
+        _paises = paises;
+        _etnias = results[1] as List<Etnia>;
+        _terrasIndigenas = results[2] as List<TerraIndigenaModel>;
+        _aldeias = results[3] as List<AldeiaModel>;
+        _endPaisId = brasilId;
+        _endEstados = estadosBrasil;
+        _indPaisId = brasilId;
+        _indEstados = estadosBrasil;
+        _carregandoReferencias = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _carregandoReferencias = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Erro ao carregar cadastros auxiliares: $e')),
+      );
+    }
+  }
+
+  Future<void> _onEndPaisChanged(String? paisId) async {
+    setState(() {
+      _endPaisId = paisId;
+      _endEstadoId = null;
+      _endMunicipioId = null;
+      _endEstados = const [];
+      _endMunicipios = const [];
+    });
+    if (paisId == null) return;
+    final estados = await ref.read(cadastroRepositoryProvider).listarEstados(paisId: paisId);
+    if (!mounted) return;
+    setState(() => _endEstados = estados);
+  }
+
+  Future<void> _onEndEstadoChanged(String? estadoId) async {
+    setState(() {
+      _endEstadoId = estadoId;
+      _endMunicipioId = null;
+      _endMunicipios = const [];
+    });
+    if (estadoId == null) return;
+    final municipios =
+        await ref.read(cadastroRepositoryProvider).listarMunicipios(estadoId: estadoId);
+    if (!mounted) return;
+    setState(() => _endMunicipios = municipios);
+  }
+
+  Future<void> _onIndPaisChanged(String? paisId) async {
+    setState(() {
+      _indPaisId = paisId;
+      _indEstadoId = null;
+      _indMunicipioId = null;
+      _indEstados = const [];
+      _indMunicipios = const [];
+    });
+    if (paisId == null) return;
+    final estados = await ref.read(cadastroRepositoryProvider).listarEstados(paisId: paisId);
+    if (!mounted) return;
+    setState(() => _indEstados = estados);
+  }
+
+  Future<void> _onIndEstadoChanged(String? estadoId) async {
+    setState(() {
+      _indEstadoId = estadoId;
+      _indMunicipioId = null;
+      _indMunicipios = const [];
+    });
+    if (estadoId == null) return;
+    final municipios =
+        await ref.read(cadastroRepositoryProvider).listarMunicipios(estadoId: estadoId);
+    if (!mounted) return;
+    setState(() => _indMunicipios = municipios);
   }
 
   double? _parseCoord(String text) {
@@ -85,7 +204,7 @@ class _PessoaFormPageState extends ConsumerState<PessoaFormPage> {
   }
 
   Future<void> _selecionarDataNascimento() async {
-    final inicial = DateTime.tryParse(_dataNascimentoCtrl.text) ?? DateTime(1995, 1, 1);
+    final inicial = DateBr.parse(_dataNascimentoCtrl.text) ?? DateTime(1995, 1, 1);
     final escolhida = await showDatePicker(
       context: context,
       initialDate: inicial,
@@ -93,9 +212,7 @@ class _PessoaFormPageState extends ConsumerState<PessoaFormPage> {
       lastDate: DateTime.now(),
     );
     if (escolhida != null) {
-      final mm = escolhida.month.toString().padLeft(2, '0');
-      final dd = escolhida.day.toString().padLeft(2, '0');
-      _dataNascimentoCtrl.text = '${escolhida.year}-$mm-$dd';
+      _dataNascimentoCtrl.text = DateBr.formatar(escolhida);
     }
   }
 
@@ -106,7 +223,7 @@ class _PessoaFormPageState extends ConsumerState<PessoaFormPage> {
     try {
       final repo = ref.read(cadastroRepositoryProvider);
       final cpfLimpo = _cpfCtrl.text.replaceAll(RegExp(r'\D'), '');
-      final dataNasc = _dataNascimentoCtrl.text.trim();
+      final dataNascIso = DateBr.brParaIso(_dataNascimentoCtrl.text);
       final nomeMae = _nomeMaeCtrl.text.trim();
 
       bool ignorarDuplicidade = false;
@@ -114,7 +231,7 @@ class _PessoaFormPageState extends ConsumerState<PessoaFormPage> {
         'nome_civil': _nomeCivilCtrl.text.trim(),
         if (_nomeIndigenaCtrl.text.trim().isNotEmpty)
           'nome_indigena': _nomeIndigenaCtrl.text.trim(),
-        if (dataNasc.isNotEmpty) 'data_nascimento': dataNasc,
+        if (dataNascIso != null) 'data_nascimento': dataNascIso,
         if (nomeMae.isNotEmpty) 'nome_mae': nomeMae,
         if (cpfLimpo.isNotEmpty) 'cpf': cpfLimpo,
       });
@@ -143,7 +260,8 @@ class _PessoaFormPageState extends ConsumerState<PessoaFormPage> {
                           subtitle: Text(
                             [
                               ...c.motivos,
-                              if (c.dataNascimento != null) 'Nasc.: ${c.dataNascimento}',
+                              if (c.dataNascimento != null)
+                                'Nasc.: ${DateBr.isoParaBr(c.dataNascimento)}',
                               if (c.nomeMae != null) 'Mãe: ${c.nomeMae}',
                             ].join(' • '),
                           ),
@@ -171,12 +289,40 @@ class _PessoaFormPageState extends ConsumerState<PessoaFormPage> {
         ignorarDuplicidade = true;
       }
 
+      String? nomeEtniaSel;
+      if (_indEtniaId != null) {
+        for (final e in _etnias) {
+          if (e.id == _indEtniaId) {
+            nomeEtniaSel = e.nome;
+            break;
+          }
+        }
+      }
+      String? nomeTiSel;
+      if (_indTerraIndigenaId != null) {
+        for (final ti in _terrasIndigenas) {
+          if (ti.id == _indTerraIndigenaId) {
+            nomeTiSel = ti.nome;
+            break;
+          }
+        }
+      }
+      String? nomeAldeiaSel;
+      if (_indAldeiaId != null) {
+        for (final a in _aldeias) {
+          if (a.id == _indAldeiaId) {
+            nomeAldeiaSel = a.nome;
+            break;
+          }
+        }
+      }
+
       final payload = <String, dynamic>{
         'nome_civil': _nomeCivilCtrl.text.trim(),
         if (_nomeIndigenaCtrl.text.trim().isNotEmpty)
           'nome_indigena': _nomeIndigenaCtrl.text.trim(),
         if (cpfLimpo.isNotEmpty) 'cpf': cpfLimpo,
-        if (dataNasc.isNotEmpty) 'data_nascimento': dataNasc,
+        if (dataNascIso != null) 'data_nascimento': dataNascIso,
         if (nomeMae.isNotEmpty) 'nome_mae': nomeMae,
         if (_racaCor != null) 'raca_cor': _racaCor,
         'enderecos': [
@@ -185,6 +331,9 @@ class _PessoaFormPageState extends ConsumerState<PessoaFormPage> {
             'numero': _numeroCtrl.text.trim(),
             'bairro': _bairroCtrl.text.trim(),
             'cep': _cepCtrl.text.replaceAll(RegExp(r'\D'), ''),
+            'pais_id': _endPaisId,
+            'estado_id': _endEstadoId,
+            'municipio_id': _endMunicipioId,
             'principal': true,
             'latitude': _parseCoord(_endLatCtrl.text),
             'longitude': _parseCoord(_endLngCtrl.text),
@@ -193,14 +342,18 @@ class _PessoaFormPageState extends ConsumerState<PessoaFormPage> {
         ],
         if (_racaCor == 'INDIGENA')
           'dados_indigenas': {
-            'etnia_nome_informado': _etniaNomeCtrl.text.trim(),
-            'terra_indigena_nome_informado': _terraIndigenaCtrl.text.trim(),
-            'aldeia_nome_informado': _aldeiaNomeCtrl.text.trim(),
+            'etnia_id': _indEtniaId,
+            'etnia_nome_informado': nomeEtniaSel,
+            'terra_indigena_id': _indTerraIndigenaId,
+            'terra_indigena_nome_informado': nomeTiSel,
+            'aldeia_id': _indAldeiaId,
+            'aldeia_nome_informado': nomeAldeiaSel,
+            'pais_id': _indPaisId,
+            'estado_id': _indEstadoId,
+            'municipio_id': _indMunicipioId,
             'latitude': _parseCoord(_indLatCtrl.text),
             'longitude': _parseCoord(_indLngCtrl.text),
             'coordenada_restrita': true,
-            'observacoes':
-                'Município: ${_indMunicipioCtrl.text.trim()} | Estado: ${_indEstadoCtrl.text.trim()} | País: ${_indPaisCtrl.text.trim()}',
           },
       };
 
@@ -210,6 +363,7 @@ class _PessoaFormPageState extends ConsumerState<PessoaFormPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Cadastro salvo com sucesso.')),
       );
+      Navigator.of(context).maybePop();
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -227,247 +381,446 @@ class _PessoaFormPageState extends ConsumerState<PessoaFormPage> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Cadastro de Pessoa'),
+        actions: [
+          IconButton(
+            tooltip: 'Recarregar listas',
+            icon: const Icon(Icons.refresh),
+            onPressed: _carregarReferencias,
+          ),
+        ],
       ),
-      body: Form(
-        key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Text('Dados Pessoais', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _nomeCivilCtrl,
-              decoration: const InputDecoration(labelText: 'Nome civil *'),
-              validator: (v) =>
-                  (v == null || v.trim().length < 2) ? 'Informe o nome civil' : null,
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _nomeIndigenaCtrl,
-              decoration: const InputDecoration(labelText: 'Nome indígena (opcional)'),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: TextFormField(
-                    controller: _cpfCtrl,
-                    decoration: const InputDecoration(labelText: 'CPF (somente números)'),
+      body: _carregandoReferencias
+          ? const Center(child: CircularProgressIndicator())
+          : Form(
+              key: _formKey,
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  Text('Dados Pessoais', style: Theme.of(context).textTheme.titleMedium),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _nomeCivilCtrl,
+                    decoration: const InputDecoration(labelText: 'Nome civil *'),
+                    validator: (v) =>
+                        (v == null || v.trim().length < 2) ? 'Informe o nome civil' : null,
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: DropdownButtonFormField<String>(
-                    initialValue: _racaCor,
-                    decoration: const InputDecoration(labelText: 'Raça / Cor (IBGE)'),
-                    items: _racas
-                        .map(
-                          (item) => DropdownMenuItem<String>(
-                            value: item.key,
-                            child: Text(item.value),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (value) => setState(() => _racaCor = value),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _nomeIndigenaCtrl,
+                    decoration: const InputDecoration(labelText: 'Nome indígena (opcional)'),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: TextFormField(
-                    controller: _dataNascimentoCtrl,
-                    decoration: InputDecoration(
-                      labelText: 'Data de nascimento (AAAA-MM-DD)',
-                      suffixIcon: IconButton(
-                        icon: const Icon(Icons.calendar_today_outlined),
-                        onPressed: _selecionarDataNascimento,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextFormField(
-                    controller: _nomeMaeCtrl,
-                    decoration: const InputDecoration(labelText: 'Nome da mãe'),
-                  ),
-                ),
-              ],
-            ),
-
-            // Bloco condicional: só abre quando Raça / Cor == Indígena
-            if (isIndigena) ...[
-              const SizedBox(height: 20),
-              Card(
-                color: Theme.of(context).colorScheme.primaryContainer.withValues(alpha: 0.35),
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  const SizedBox(height: 12),
+                  Row(
                     children: [
-                      Row(
-                        children: [
-                          const Icon(Icons.public_outlined),
-                          const SizedBox(width: 8),
-                          Text(
-                            'Dados Indígenas (obrigatório para raça Indígena)',
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: _etniaNomeCtrl,
-                        decoration: const InputDecoration(labelText: 'Nome da Etnia *'),
-                        validator: (v) => isIndigena && (v == null || v.trim().isEmpty)
-                            ? 'Informe a etnia'
-                            : null,
-                      ),
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: _terraIndigenaCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Nome da Terra Indígena',
+                      Expanded(
+                        child: TextFormField(
+                          controller: _cpfCtrl,
+                          decoration: const InputDecoration(labelText: 'CPF (somente números)'),
                         ),
                       ),
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: _aldeiaNomeCtrl,
-                        decoration: const InputDecoration(labelText: 'Nome da Aldeia'),
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextFormField(
-                              controller: _indLatCtrl,
-                              decoration: const InputDecoration(
-                                labelText: 'Latitude (Aldeia/TI)',
-                                hintText: 'Ex.: 2.823500',
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: TextFormField(
-                              controller: _indLngCtrl,
-                              decoration: const InputDecoration(
-                                labelText: 'Longitude (Aldeia/TI)',
-                                hintText: 'Ex.: -60.675800',
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextFormField(
-                              controller: _indMunicipioCtrl,
-                              decoration: const InputDecoration(labelText: 'Município'),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: TextFormField(
-                              controller: _indEstadoCtrl,
-                              decoration: const InputDecoration(labelText: 'Estado (UF)'),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: TextFormField(
-                              controller: _indPaisCtrl,
-                              decoration: const InputDecoration(labelText: 'País'),
-                            ),
-                          ),
-                        ],
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: _racaCor,
+                          decoration: const InputDecoration(labelText: 'Raça / Cor (IBGE)'),
+                          items: _racas
+                              .map(
+                                (item) => DropdownMenuItem<String>(
+                                  value: item.key,
+                                  child: Text(item.value),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (value) => setState(() => _racaCor = value),
+                        ),
                       ),
                     ],
                   ),
-                ),
-              ),
-            ],
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextFormField(
+                          controller: _dataNascimentoCtrl,
+                          keyboardType: TextInputType.datetime,
+                          decoration: InputDecoration(
+                            labelText: 'Data de nascimento (DD/MM/AAAA)',
+                            hintText: 'Ex.: 15/03/1995',
+                            suffixIcon: IconButton(
+                              icon: const Icon(Icons.calendar_today_outlined),
+                              onPressed: _selecionarDataNascimento,
+                            ),
+                          ),
+                          validator: (v) => DateBr.validar(v),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: TextFormField(
+                          controller: _nomeMaeCtrl,
+                          decoration: const InputDecoration(labelText: 'Nome da mãe'),
+                        ),
+                      ),
+                    ],
+                  ),
 
-            const SizedBox(height: 20),
-            Text(
-              'Endereço e Coordenadas Geográficas',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  flex: 3,
-                  child: TextFormField(
-                    controller: _logradouroCtrl,
-                    decoration: const InputDecoration(labelText: 'Logradouro'),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextFormField(
-                    controller: _numeroCtrl,
-                    decoration: const InputDecoration(labelText: 'Número'),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: TextFormField(
-                    controller: _bairroCtrl,
-                    decoration: const InputDecoration(labelText: 'Bairro / Comunidade'),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextFormField(
-                    controller: _cepCtrl,
-                    decoration: const InputDecoration(labelText: 'CEP'),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: TextFormField(
-                    controller: _endLatCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Latitude (Endereço)',
-                      hintText: 'Ex.: 2.823500',
+                  // Bloco condicional: só abre quando Raça / Cor == Indígena
+                  if (isIndigena) ...[
+                    const SizedBox(height: 20),
+                    Card(
+                      color:
+                          Theme.of(context).colorScheme.primaryContainer.withValues(alpha: 0.35),
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(Icons.public_outlined),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Dados Indígenas (obrigatório para raça Indígena)',
+                                    style: Theme.of(context).textTheme.titleMedium,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            DropdownButtonFormField<String?>(
+                              key: ValueKey('ind_etnia_${_etnias.length}'),
+                              initialValue: _etnias.any((e) => e.id == _indEtniaId)
+                                  ? _indEtniaId
+                                  : null,
+                              isExpanded: true,
+                              decoration: const InputDecoration(labelText: 'Nome da Etnia *'),
+                              items: _etnias
+                                  .map(
+                                    (e) => DropdownMenuItem<String?>(
+                                      value: e.id,
+                                      child: Text(e.nome, overflow: TextOverflow.ellipsis),
+                                    ),
+                                  )
+                                  .toList(),
+                              validator: (v) =>
+                                  isIndigena && v == null ? 'Selecione a etnia' : null,
+                              onChanged: (v) => setState(() => _indEtniaId = v),
+                            ),
+                            const SizedBox(height: 12),
+                            DropdownButtonFormField<String?>(
+                              key: ValueKey('ind_ti_${_terrasIndigenas.length}'),
+                              initialValue:
+                                  _terrasIndigenas.any((t) => t.id == _indTerraIndigenaId)
+                                      ? _indTerraIndigenaId
+                                      : null,
+                              isExpanded: true,
+                              decoration: InputDecoration(
+                                labelText: 'Nome da Terra Indígena',
+                                helperText: _terrasIndigenas.isEmpty
+                                    ? 'Nenhuma Terra Indígena cadastrada ainda'
+                                    : null,
+                              ),
+                              items: [
+                                const DropdownMenuItem<String?>(
+                                  value: null,
+                                  child: Text('Não vinculada / Fora de TI'),
+                                ),
+                                ..._terrasIndigenas.map(
+                                  (ti) => DropdownMenuItem<String?>(
+                                    value: ti.id,
+                                    child: Text(ti.nome, overflow: TextOverflow.ellipsis),
+                                  ),
+                                ),
+                              ],
+                              onChanged: (v) => setState(() => _indTerraIndigenaId = v),
+                            ),
+                            const SizedBox(height: 12),
+                            DropdownButtonFormField<String?>(
+                              key: ValueKey('ind_aldeia_${_aldeias.length}'),
+                              initialValue:
+                                  _aldeias.any((a) => a.id == _indAldeiaId) ? _indAldeiaId : null,
+                              isExpanded: true,
+                              decoration: InputDecoration(
+                                labelText: 'Nome da Aldeia',
+                                helperText: _aldeias.isEmpty
+                                    ? 'Nenhuma Aldeia cadastrada ainda'
+                                    : null,
+                              ),
+                              items: [
+                                const DropdownMenuItem<String?>(
+                                  value: null,
+                                  child: Text('Não vinculada'),
+                                ),
+                                ..._aldeias.map(
+                                  (a) => DropdownMenuItem<String?>(
+                                    value: a.id,
+                                    child: Text(a.nome, overflow: TextOverflow.ellipsis),
+                                  ),
+                                ),
+                              ],
+                              onChanged: (v) => setState(() => _indAldeiaId = v),
+                            ),
+                            const SizedBox(height: 12),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: DropdownButtonFormField<String?>(
+                                    key: ValueKey('ind_pais_$_indPaisId'),
+                                    initialValue: _paises.any((p) => p.id == _indPaisId)
+                                        ? _indPaisId
+                                        : null,
+                                    isExpanded: true,
+                                    decoration: const InputDecoration(labelText: 'País'),
+                                    items: [
+                                      const DropdownMenuItem<String?>(
+                                        value: null,
+                                        child: Text('Não informado'),
+                                      ),
+                                      ..._paises.map(
+                                        (p) => DropdownMenuItem<String?>(
+                                          value: p.id,
+                                          child: Text(p.nome, overflow: TextOverflow.ellipsis),
+                                        ),
+                                      ),
+                                    ],
+                                    onChanged: _onIndPaisChanged,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: DropdownButtonFormField<String?>(
+                                    key: ValueKey('ind_uf_${_indPaisId}_$_indEstadoId'),
+                                    initialValue: _indEstados.any((e) => e.id == _indEstadoId)
+                                        ? _indEstadoId
+                                        : null,
+                                    isExpanded: true,
+                                    decoration: const InputDecoration(labelText: 'Estado (UF)'),
+                                    items: [
+                                      const DropdownMenuItem<String?>(
+                                        value: null,
+                                        child: Text('Selecione o estado'),
+                                      ),
+                                      ..._indEstados.map(
+                                        (e) => DropdownMenuItem<String?>(
+                                          value: e.id,
+                                          child: Text(e.nome, overflow: TextOverflow.ellipsis),
+                                        ),
+                                      ),
+                                    ],
+                                    onChanged: _onIndEstadoChanged,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: DropdownButtonFormField<String?>(
+                                    key: ValueKey(
+                                      'ind_mun_${_indEstadoId}_${_indMunicipios.length}_$_indMunicipioId',
+                                    ),
+                                    initialValue:
+                                        _indMunicipios.any((m) => m.id == _indMunicipioId)
+                                            ? _indMunicipioId
+                                            : null,
+                                    isExpanded: true,
+                                    decoration: const InputDecoration(labelText: 'Município'),
+                                    items: [
+                                      const DropdownMenuItem<String?>(
+                                        value: null,
+                                        child: Text('Selecione o município'),
+                                      ),
+                                      ..._indMunicipios.map(
+                                        (m) => DropdownMenuItem<String?>(
+                                          value: m.id,
+                                          child: Text(m.nome, overflow: TextOverflow.ellipsis),
+                                        ),
+                                      ),
+                                    ],
+                                    onChanged: (v) => setState(() => _indMunicipioId = v),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: TextFormField(
+                                    controller: _indLatCtrl,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Latitude (Aldeia/TI)',
+                                      hintText: 'Ex.: 2.823500',
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: TextFormField(
+                                    controller: _indLngCtrl,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Longitude (Aldeia/TI)',
+                                      hintText: 'Ex.: -60.675800',
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
+                  ],
+
+                  const SizedBox(height: 20),
+                  Text(
+                    'Endereço e Localização (para todos os cadastros)',
+                    style: Theme.of(context).textTheme.titleMedium,
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextFormField(
-                    controller: _endLngCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Longitude (Endereço)',
-                      hintText: 'Ex.: -60.675800',
-                    ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 3,
+                        child: TextFormField(
+                          controller: _logradouroCtrl,
+                          decoration: const InputDecoration(labelText: 'Logradouro'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: TextFormField(
+                          controller: _numeroCtrl,
+                          decoration: const InputDecoration(labelText: 'Número'),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-              ],
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextFormField(
+                          controller: _bairroCtrl,
+                          decoration: const InputDecoration(labelText: 'Bairro / Comunidade'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: TextFormField(
+                          controller: _cepCtrl,
+                          decoration: const InputDecoration(labelText: 'CEP'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String?>(
+                          key: ValueKey('end_pais_$_endPaisId'),
+                          initialValue:
+                              _paises.any((p) => p.id == _endPaisId) ? _endPaisId : null,
+                          isExpanded: true,
+                          decoration: const InputDecoration(labelText: 'País'),
+                          items: [
+                            const DropdownMenuItem<String?>(
+                              value: null,
+                              child: Text('Não informado'),
+                            ),
+                            ..._paises.map(
+                              (p) => DropdownMenuItem<String?>(
+                                value: p.id,
+                                child: Text(p.nome, overflow: TextOverflow.ellipsis),
+                              ),
+                            ),
+                          ],
+                          onChanged: _onEndPaisChanged,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: DropdownButtonFormField<String?>(
+                          key: ValueKey('end_uf_${_endPaisId}_$_endEstadoId'),
+                          initialValue:
+                              _endEstados.any((e) => e.id == _endEstadoId) ? _endEstadoId : null,
+                          isExpanded: true,
+                          decoration: const InputDecoration(labelText: 'Estado (UF)'),
+                          items: [
+                            const DropdownMenuItem<String?>(
+                              value: null,
+                              child: Text('Selecione o estado'),
+                            ),
+                            ..._endEstados.map(
+                              (e) => DropdownMenuItem<String?>(
+                                value: e.id,
+                                child: Text(e.nome, overflow: TextOverflow.ellipsis),
+                              ),
+                            ),
+                          ],
+                          onChanged: _onEndEstadoChanged,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: DropdownButtonFormField<String?>(
+                          key: ValueKey(
+                            'end_mun_${_endEstadoId}_${_endMunicipios.length}_$_endMunicipioId',
+                          ),
+                          initialValue: _endMunicipios.any((m) => m.id == _endMunicipioId)
+                              ? _endMunicipioId
+                              : null,
+                          isExpanded: true,
+                          decoration: const InputDecoration(labelText: 'Município'),
+                          items: [
+                            const DropdownMenuItem<String?>(
+                              value: null,
+                              child: Text('Selecione o município'),
+                            ),
+                            ..._endMunicipios.map(
+                              (m) => DropdownMenuItem<String?>(
+                                value: m.id,
+                                child: Text(m.nome, overflow: TextOverflow.ellipsis),
+                              ),
+                            ),
+                          ],
+                          onChanged: (v) => setState(() => _endMunicipioId = v),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextFormField(
+                          controller: _endLatCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Latitude (Endereço)',
+                            hintText: 'Ex.: 2.823500',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: TextFormField(
+                          controller: _endLngCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Longitude (Endereço)',
+                            hintText: 'Ex.: -60.675800',
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 24),
+                  FilledButton.icon(
+                    onPressed: _salvando ? null : _salvar,
+                    icon: const Icon(Icons.save_outlined),
+                    label: Text(_salvando ? 'Salvando...' : 'Salvar Cadastro'),
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(height: 24),
-            FilledButton.icon(
-              onPressed: _salvando ? null : _salvar,
-              icon: const Icon(Icons.save_outlined),
-              label: Text(_salvando ? 'Salvando...' : 'Salvar Cadastro'),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

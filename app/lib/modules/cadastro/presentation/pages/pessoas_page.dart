@@ -4,10 +4,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/auth/auth_provider.dart';
+import '../../../../core/utils/date_br.dart';
 import '../../data/models/aldeia_model.dart';
+import '../../data/models/pais_model.dart';
 import '../../data/models/pessoa_model.dart';
 import '../../data/models/terra_indigena_model.dart';
 import '../../data/repositories/cadastro_repository.dart';
+import '../../domain/entities/etnia.dart';
 
 class PessoasPage extends ConsumerStatefulWidget {
   const PessoasPage({super.key});
@@ -22,8 +25,11 @@ class _PessoasPageState extends ConsumerState<PessoasPage> {
   bool _carregando = true;
   String? _erro;
   List<PessoaModel> _itens = const [];
+  List<Etnia> _etnias = const [];
+  List<TerraIndigenaModel> _terrasIndigenas = const [];
   List<AldeiaModel> _aldeias = const [];
-  List<RefResumoModel> _municipios = const [];
+  List<PaisModel> _paises = const [];
+  List<RefResumoModel> _estados = const [];
 
   static const _racas = <MapEntry<String, String>>[
     MapEntry('INDIGENA', 'Indígena'),
@@ -53,14 +59,20 @@ class _PessoasPageState extends ConsumerState<PessoasPage> {
       final repo = ref.read(cadastroRepositoryProvider);
       final results = await Future.wait([
         repo.listarPessoasCompletas(busca: _busca, racaCor: _racaFiltro),
+        repo.listarEtnias(),
+        repo.listarTerrasIndigenas(),
         repo.listarAldeias(),
-        repo.listarMunicipios(),
+        repo.listarPaises(),
+        repo.listarEstados(),
       ]);
       if (!mounted) return;
       setState(() {
         _itens = results[0] as List<PessoaModel>;
-        _aldeias = results[1] as List<AldeiaModel>;
-        _municipios = results[2] as List<RefResumoModel>;
+        _etnias = results[1] as List<Etnia>;
+        _terrasIndigenas = results[2] as List<TerraIndigenaModel>;
+        _aldeias = results[3] as List<AldeiaModel>;
+        _paises = results[4] as List<PaisModel>;
+        _estados = results[5] as List<RefResumoModel>;
         _carregando = false;
       });
     } catch (e) {
@@ -72,11 +84,11 @@ class _PessoasPageState extends ConsumerState<PessoasPage> {
     }
   }
 
-  Future<void> _selecionarData(
+  Future<void> _selecionarDataBr(
     BuildContext ctx,
     TextEditingController ctrl,
   ) async {
-    final inicial = DateTime.tryParse(ctrl.text) ?? DateTime.now();
+    final inicial = DateBr.parse(ctrl.text) ?? DateTime.now();
     final escolhida = await showDatePicker(
       context: ctx,
       initialDate: inicial,
@@ -84,28 +96,30 @@ class _PessoasPageState extends ConsumerState<PessoasPage> {
       lastDate: DateTime(2100),
     );
     if (escolhida != null) {
-      final mm = escolhida.month.toString().padLeft(2, '0');
-      final dd = escolhida.day.toString().padLeft(2, '0');
-      ctrl.text = '${escolhida.year}-$mm-$dd';
+      ctrl.text = DateBr.formatar(escolhida);
     }
   }
 
   Future<void> _abrirEdicao(PessoaModel pessoa) async {
+    final repo = ref.read(cadastroRepositoryProvider);
     final formKey = GlobalKey<FormState>();
     final nomeCivilCtrl = TextEditingController(text: pessoa.nomeCivil);
     final nomeIndCtrl = TextEditingController(text: pessoa.nomeIndigena ?? '');
     final nomeMaeCtrl = TextEditingController(text: pessoa.nomeMae ?? '');
-    final nascCtrl = TextEditingController(text: pessoa.dataNascimento ?? '');
-    final etniaNomeCtrl = TextEditingController(
-      text: pessoa.dadosIndigenas?.etniaNomeInformado ?? '',
-    );
-    final tiNomeCtrl = TextEditingController(
-      text: pessoa.dadosIndigenas?.terraIndigenaNomeInformado ?? '',
-    );
-    final aldeiaNomeCtrl = TextEditingController(
-      text: pessoa.dadosIndigenas?.aldeiaNomeInformado ?? '',
-    );
+    final nascCtrl = TextEditingController(text: DateBr.isoParaBr(pessoa.dataNascimento));
+
     String? raca = pessoa.racaCor;
+    String? etniaId = pessoa.dadosIndigenas?.etniaId;
+    String? tiId = pessoa.dadosIndigenas?.terraIndigenaId;
+    String? aldeiaId = pessoa.dadosIndigenas?.aldeiaId;
+    String? indPaisId = pessoa.dadosIndigenas?.paisId;
+    String? indEstadoId = pessoa.dadosIndigenas?.estadoId;
+    String? indMunicipioId = pessoa.dadosIndigenas?.municipioId;
+    List<RefResumoModel> indMunicipios = indEstadoId != null
+        ? await repo.listarMunicipios(estadoId: indEstadoId)
+        : const [];
+
+    if (!mounted) return;
 
     final salvou = await showDialog<bool>(
       context: context,
@@ -113,7 +127,7 @@ class _PessoasPageState extends ConsumerState<PessoasPage> {
         builder: (ctx, setDialogState) => AlertDialog(
           title: const Text('Editar Pessoa'),
           content: SizedBox(
-            width: 540,
+            width: 560,
             child: Form(
               key: formKey,
               child: SingleChildScrollView(
@@ -138,12 +152,14 @@ class _PessoasPageState extends ConsumerState<PessoasPage> {
                           child: TextFormField(
                             controller: nascCtrl,
                             decoration: InputDecoration(
-                              labelText: 'Nascimento (AAAA-MM-DD)',
+                              labelText: 'Nascimento (DD/MM/AAAA)',
+                              hintText: 'Ex.: 15/03/1995',
                               suffixIcon: IconButton(
                                 icon: const Icon(Icons.calendar_today_outlined),
-                                onPressed: () => _selecionarData(ctx, nascCtrl),
+                                onPressed: () => _selecionarDataBr(ctx, nascCtrl),
                               ),
                             ),
+                            validator: (v) => DateBr.validar(v),
                           ),
                         ),
                         const SizedBox(width: 10),
@@ -181,24 +197,133 @@ class _PessoasPageState extends ConsumerState<PessoasPage> {
                         style: Theme.of(ctx).textTheme.labelLarge,
                       ),
                       const SizedBox(height: 8),
-                      TextFormField(
-                        controller: etniaNomeCtrl,
+                      DropdownButtonFormField<String?>(
+                        initialValue: _etnias.any((e) => e.id == etniaId) ? etniaId : null,
+                        isExpanded: true,
                         decoration: const InputDecoration(labelText: 'Nome da Etnia *'),
-                        validator: (v) => raca == 'INDIGENA' &&
-                                (v == null || v.trim().isEmpty) &&
-                                pessoa.dadosIndigenas?.etniaId == null
-                            ? 'Informe a etnia'
-                            : null,
+                        items: _etnias
+                            .map(
+                              (e) => DropdownMenuItem<String?>(
+                                value: e.id,
+                                child: Text(e.nome, overflow: TextOverflow.ellipsis),
+                              ),
+                            )
+                            .toList(),
+                        validator: (v) =>
+                            raca == 'INDIGENA' && v == null ? 'Selecione a etnia' : null,
+                        onChanged: (v) => setDialogState(() => etniaId = v),
                       ),
                       const SizedBox(height: 10),
-                      TextFormField(
-                        controller: tiNomeCtrl,
+                      DropdownButtonFormField<String?>(
+                        initialValue:
+                            _terrasIndigenas.any((t) => t.id == tiId) ? tiId : null,
+                        isExpanded: true,
                         decoration: const InputDecoration(labelText: 'Terra Indígena'),
+                        items: [
+                          const DropdownMenuItem<String?>(
+                            value: null,
+                            child: Text('Não vinculada / Fora de TI'),
+                          ),
+                          ..._terrasIndigenas.map(
+                            (t) => DropdownMenuItem<String?>(
+                              value: t.id,
+                              child: Text(t.nome, overflow: TextOverflow.ellipsis),
+                            ),
+                          ),
+                        ],
+                        onChanged: (v) => setDialogState(() => tiId = v),
                       ),
                       const SizedBox(height: 10),
-                      TextFormField(
-                        controller: aldeiaNomeCtrl,
+                      DropdownButtonFormField<String?>(
+                        initialValue:
+                            _aldeias.any((a) => a.id == aldeiaId) ? aldeiaId : null,
+                        isExpanded: true,
                         decoration: const InputDecoration(labelText: 'Aldeia'),
+                        items: [
+                          const DropdownMenuItem<String?>(
+                            value: null,
+                            child: Text('Não vinculada'),
+                          ),
+                          ..._aldeias.map(
+                            (a) => DropdownMenuItem<String?>(
+                              value: a.id,
+                              child: Text(a.nome, overflow: TextOverflow.ellipsis),
+                            ),
+                          ),
+                        ],
+                        onChanged: (v) => setDialogState(() => aldeiaId = v),
+                      ),
+                      const SizedBox(height: 10),
+                      DropdownButtonFormField<String?>(
+                        initialValue:
+                            _paises.any((p) => p.id == indPaisId) ? indPaisId : null,
+                        isExpanded: true,
+                        decoration: const InputDecoration(labelText: 'País'),
+                        items: [
+                          const DropdownMenuItem<String?>(
+                            value: null,
+                            child: Text('Não informado'),
+                          ),
+                          ..._paises.map(
+                            (p) => DropdownMenuItem<String?>(
+                              value: p.id,
+                              child: Text(p.nome, overflow: TextOverflow.ellipsis),
+                            ),
+                          ),
+                        ],
+                        onChanged: (v) => setDialogState(() => indPaisId = v),
+                      ),
+                      const SizedBox(height: 10),
+                      DropdownButtonFormField<String?>(
+                        initialValue:
+                            _estados.any((e) => e.id == indEstadoId) ? indEstadoId : null,
+                        isExpanded: true,
+                        decoration: const InputDecoration(labelText: 'Estado (UF)'),
+                        items: [
+                          const DropdownMenuItem<String?>(
+                            value: null,
+                            child: Text('Não informado'),
+                          ),
+                          ..._estados.map(
+                            (e) => DropdownMenuItem<String?>(
+                              value: e.id,
+                              child: Text(e.nome, overflow: TextOverflow.ellipsis),
+                            ),
+                          ),
+                        ],
+                        onChanged: (v) async {
+                          setDialogState(() {
+                            indEstadoId = v;
+                            indMunicipioId = null;
+                            indMunicipios = const [];
+                          });
+                          if (v != null) {
+                            final muns = await repo.listarMunicipios(estadoId: v);
+                            setDialogState(() => indMunicipios = muns);
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 10),
+                      DropdownButtonFormField<String?>(
+                        key: ValueKey('edit_ind_mun_${indEstadoId}_${indMunicipios.length}'),
+                        initialValue: indMunicipios.any((m) => m.id == indMunicipioId)
+                            ? indMunicipioId
+                            : null,
+                        isExpanded: true,
+                        decoration: const InputDecoration(labelText: 'Município'),
+                        items: [
+                          const DropdownMenuItem<String?>(
+                            value: null,
+                            child: Text('Selecione o município'),
+                          ),
+                          ...indMunicipios.map(
+                            (m) => DropdownMenuItem<String?>(
+                              value: m.id,
+                              child: Text(m.nome, overflow: TextOverflow.ellipsis),
+                            ),
+                          ),
+                        ],
+                        onChanged: (v) => setDialogState(() => indMunicipioId = v),
                       ),
                     ],
                   ],
@@ -214,30 +339,42 @@ class _PessoasPageState extends ConsumerState<PessoasPage> {
             FilledButton(
               onPressed: () async {
                 if (!(formKey.currentState?.validate() ?? false)) return;
+                String? etniaNome;
+                for (final e in _etnias) {
+                  if (e.id == etniaId) etniaNome = e.nome;
+                }
+                String? tiNome;
+                for (final t in _terrasIndigenas) {
+                  if (t.id == tiId) tiNome = t.nome;
+                }
+                String? aldeiaNome;
+                for (final a in _aldeias) {
+                  if (a.id == aldeiaId) aldeiaNome = a.nome;
+                }
+
                 final payload = <String, dynamic>{
                   'nome_civil': nomeCivilCtrl.text.trim(),
                   'nome_indigena':
                       nomeIndCtrl.text.trim().isEmpty ? null : nomeIndCtrl.text.trim(),
-                  'data_nascimento':
-                      nascCtrl.text.trim().isEmpty ? null : nascCtrl.text.trim(),
+                  'data_nascimento': DateBr.brParaIso(nascCtrl.text),
                   'nome_mae': nomeMaeCtrl.text.trim().isEmpty ? null : nomeMaeCtrl.text.trim(),
                   'raca_cor': raca,
                   if (raca == 'INDIGENA')
                     'dados_indigenas': {
-                      'etnia_id': pessoa.dadosIndigenas?.etniaId,
-                      'etnia_nome_informado': etniaNomeCtrl.text.trim().isEmpty
-                          ? null
-                          : etniaNomeCtrl.text.trim(),
-                      'terra_indigena_nome_informado':
-                          tiNomeCtrl.text.trim().isEmpty ? null : tiNomeCtrl.text.trim(),
-                      'aldeia_nome_informado': aldeiaNomeCtrl.text.trim().isEmpty
-                          ? null
-                          : aldeiaNomeCtrl.text.trim(),
+                      'etnia_id': etniaId,
+                      'etnia_nome_informado': etniaNome,
+                      'terra_indigena_id': tiId,
+                      'terra_indigena_nome_informado': tiNome,
+                      'aldeia_id': aldeiaId,
+                      'aldeia_nome_informado': aldeiaNome,
+                      'pais_id': indPaisId,
+                      'estado_id': indEstadoId,
+                      'municipio_id': indMunicipioId,
                       'coordenada_restrita': true,
                     },
                 };
                 try {
-                  await ref.read(cadastroRepositoryProvider).atualizarPessoa(pessoa.id, payload);
+                  await repo.atualizarPessoa(pessoa.id, payload);
                   if (ctx.mounted) Navigator.of(ctx).pop(true);
                 } catch (e) {
                   if (!ctx.mounted) return;
@@ -344,9 +481,10 @@ class _PessoasPageState extends ConsumerState<PessoasPage> {
                                   if (h.aldeia != null) 'Aldeia: ${h.aldeia!.nome}',
                                   if (h.municipio != null) 'Município: ${h.municipio!.nome}',
                                 ].join(' • ');
+                                final inicioBr = DateBr.isoParaBr(h.dataInicio);
                                 final periodo = h.dataFim != null
-                                    ? '${h.dataInicio} até ${h.dataFim}'
-                                    : '${h.dataInicio} — Atual';
+                                    ? '$inicioBr até ${DateBr.isoParaBr(h.dataFim)}'
+                                    : '$inicioBr — Atual';
                                 return ListTile(
                                   title: Text(local.isNotEmpty ? local : 'Local vinculado'),
                                   subtitle: Text(
@@ -393,13 +531,14 @@ class _PessoasPageState extends ConsumerState<PessoasPage> {
   }
 
   Future<bool> _abrirNovoHistorico(PessoaModel pessoa) async {
+    final repo = ref.read(cadastroRepositoryProvider);
     final formKey = GlobalKey<FormState>();
     String? aldeiaId;
+    String? estadoId;
     String? municipioId;
+    List<RefResumoModel> municipiosEstado = const [];
     bool encerrarAnterior = true;
-    final inicioCtrl = TextEditingController(
-      text: DateTime.now().toIso8601String().substring(0, 10),
-    );
+    final inicioCtrl = TextEditingController(text: DateBr.formatar(DateTime.now()));
     final fimCtrl = TextEditingController();
     final obsCtrl = TextEditingController();
 
@@ -418,6 +557,7 @@ class _PessoasPageState extends ConsumerState<PessoasPage> {
                   children: [
                     DropdownButtonFormField<String?>(
                       initialValue: aldeiaId,
+                      isExpanded: true,
                       decoration: const InputDecoration(labelText: 'Aldeia / Comunidade'),
                       items: [
                         const DropdownMenuItem<String?>(
@@ -432,14 +572,44 @@ class _PessoasPageState extends ConsumerState<PessoasPage> {
                     ),
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String?>(
-                      initialValue: municipioId,
+                      initialValue: estadoId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Estado (UF)'),
+                      items: [
+                        const DropdownMenuItem<String?>(
+                          value: null,
+                          child: Text('Selecione o estado'),
+                        ),
+                        ..._estados.map(
+                          (e) => DropdownMenuItem<String?>(value: e.id, child: Text(e.nome)),
+                        ),
+                      ],
+                      onChanged: (v) async {
+                        setDialogState(() {
+                          estadoId = v;
+                          municipioId = null;
+                          municipiosEstado = const [];
+                        });
+                        if (v != null) {
+                          final muns = await repo.listarMunicipios(estadoId: v);
+                          setDialogState(() => municipiosEstado = muns);
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<String?>(
+                      key: ValueKey('hist_mun_${estadoId}_${municipiosEstado.length}'),
+                      initialValue: municipiosEstado.any((m) => m.id == municipioId)
+                          ? municipioId
+                          : null,
+                      isExpanded: true,
                       decoration: const InputDecoration(labelText: 'Município'),
                       items: [
                         const DropdownMenuItem<String?>(
                           value: null,
                           child: Text('Não informado'),
                         ),
-                        ..._municipios.map(
+                        ...municipiosEstado.map(
                           (m) => DropdownMenuItem<String?>(value: m.id, child: Text(m.nome)),
                         ),
                       ],
@@ -452,14 +622,13 @@ class _PessoasPageState extends ConsumerState<PessoasPage> {
                           child: TextFormField(
                             controller: inicioCtrl,
                             decoration: InputDecoration(
-                              labelText: 'Data início * (AAAA-MM-DD)',
+                              labelText: 'Data início * (DD/MM/AAAA)',
                               suffixIcon: IconButton(
                                 icon: const Icon(Icons.calendar_today_outlined),
-                                onPressed: () => _selecionarData(ctx, inicioCtrl),
+                                onPressed: () => _selecionarDataBr(ctx, inicioCtrl),
                               ),
                             ),
-                            validator: (v) =>
-                                (v == null || v.trim().isEmpty) ? 'Informe a data início' : null,
+                            validator: (v) => DateBr.validar(v, obrigatoria: true),
                           ),
                         ),
                         const SizedBox(width: 10),
@@ -467,12 +636,13 @@ class _PessoasPageState extends ConsumerState<PessoasPage> {
                           child: TextFormField(
                             controller: fimCtrl,
                             decoration: InputDecoration(
-                              labelText: 'Data fim (opcional)',
+                              labelText: 'Data fim (DD/MM/AAAA)',
                               suffixIcon: IconButton(
                                 icon: const Icon(Icons.calendar_today_outlined),
-                                onPressed: () => _selecionarData(ctx, fimCtrl),
+                                onPressed: () => _selecionarDataBr(ctx, fimCtrl),
                               ),
                             ),
+                            validator: (v) => DateBr.validar(v),
                           ),
                         ),
                       ],
@@ -508,17 +678,17 @@ class _PessoasPageState extends ConsumerState<PessoasPage> {
                   return;
                 }
                 try {
-                  await ref.read(cadastroRepositoryProvider).criarHistoricoResidencia(
-                        pessoa.id,
-                        {
-                          'aldeia_id': aldeiaId,
-                          'municipio_id': municipioId,
-                          'data_inicio': inicioCtrl.text.trim(),
-                          'data_fim': fimCtrl.text.trim().isEmpty ? null : fimCtrl.text.trim(),
-                          'encerrar_anterior': encerrarAnterior,
-                          'observacoes': obsCtrl.text.trim().isEmpty ? null : obsCtrl.text.trim(),
-                        },
-                      );
+                  await repo.criarHistoricoResidencia(
+                    pessoa.id,
+                    {
+                      'aldeia_id': aldeiaId,
+                      'municipio_id': municipioId,
+                      'data_inicio': DateBr.brParaIso(inicioCtrl.text),
+                      'data_fim': DateBr.brParaIso(fimCtrl.text),
+                      'encerrar_anterior': encerrarAnterior,
+                      'observacoes': obsCtrl.text.trim().isEmpty ? null : obsCtrl.text.trim(),
+                    },
+                  );
                   if (ctx.mounted) Navigator.of(ctx).pop(true);
                 } catch (e) {
                   if (!ctx.mounted) return;
@@ -670,7 +840,10 @@ class _PessoasPageState extends ConsumerState<PessoasPage> {
       ),
       floatingActionButton: podeEscrever
           ? FloatingActionButton.extended(
-              onPressed: () => context.push('/cadastro/pessoas/novo'),
+              onPressed: () async {
+                await context.push('/cadastro/pessoas/novo');
+                await _carregarTudo();
+              },
               icon: const Icon(Icons.person_add_outlined),
               label: const Text('Nova Pessoa'),
             )
@@ -744,7 +917,8 @@ class _PessoasPageState extends ConsumerState<PessoasPage> {
                                 if (p.racaCor != null) p.racaCor!,
                                 if (p.dadosIndigenas?.etniaNomeInformado != null)
                                   'Etnia: ${p.dadosIndigenas!.etniaNomeInformado}',
-                                if (p.dataNascimento != null) 'Nasc.: ${p.dataNascimento}',
+                                if (p.dataNascimento != null)
+                                  'Nasc.: ${DateBr.isoParaBr(p.dataNascimento)}',
                                 if (p.nomeMae != null) 'Mãe: ${p.nomeMae}',
                               ].join(' • ');
                               return ListTile(

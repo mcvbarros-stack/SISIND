@@ -9,6 +9,9 @@ class PessoaDadosIndigenasModel {
     this.terraIndigenaNomeInformado,
     this.aldeiaId,
     this.aldeiaNomeInformado,
+    this.municipioId,
+    this.estadoId,
+    this.paisId,
     this.observacoes,
   });
 
@@ -19,6 +22,9 @@ class PessoaDadosIndigenasModel {
   final String? terraIndigenaNomeInformado;
   final String? aldeiaId;
   final String? aldeiaNomeInformado;
+  final String? municipioId;
+  final String? estadoId;
+  final String? paisId;
   final String? observacoes;
 
   factory PessoaDadosIndigenasModel.fromJson(Map<String, dynamic> json) {
@@ -30,6 +36,9 @@ class PessoaDadosIndigenasModel {
       terraIndigenaNomeInformado: json['terra_indigena_nome_informado'] as String?,
       aldeiaId: json['aldeia_id'] as String?,
       aldeiaNomeInformado: json['aldeia_nome_informado'] as String?,
+      municipioId: json['municipio_id'] as String?,
+      estadoId: json['estado_id'] as String?,
+      paisId: json['pais_id'] as String?,
       observacoes: json['observacoes'] as String?,
     );
   }
