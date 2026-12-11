@@ -11,11 +11,11 @@ import '../../modules/cadastro/presentation/pages/pessoas_page.dart';
 import '../../modules/cadastro/presentation/pages/terras_indigenas_page.dart';
 import '../auth/auth_provider.dart';
 import '../auth/login_page.dart';
+import '../auth/usuarios_admin_page.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
-  final isAuthenticated = ref.watch(
-    authProvider.select((state) => state.isAuthenticated),
-  );
+  final auth = ref.watch(authProvider);
+  final isAuthenticated = auth.isAuthenticated;
 
   return GoRouter(
     initialLocation: isAuthenticated ? '/' : '/login',
@@ -25,6 +25,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         return '/login';
       }
       if (isAuthenticated && naTelaLogin) {
+        return '/';
+      }
+      if (state.matchedLocation.startsWith('/admin') &&
+          !auth.hasPermission('admin:users')) {
         return '/';
       }
       return null;
@@ -74,6 +78,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/cadastro/migracoes',
         name: 'migracoes',
         builder: (context, state) => const MigracoesPage(),
+      ),
+      GoRoute(
+        path: '/admin/usuarios',
+        name: 'admin_usuarios',
+        builder: (context, state) => const UsuariosAdminPage(),
       ),
     ],
   );
