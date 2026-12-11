@@ -4,8 +4,7 @@ import 'package:sisind_app/app.dart';
 import 'package:sisind_app/core/auth/auth_provider.dart';
 
 class _FakeAuthNotifier extends AuthNotifier {
-  _FakeAuthNotifier()
-      : super() {
+  _FakeAuthNotifier() {
     setSession(
       token: 'test-token',
       userEmail: 'admin@sisind.local',
@@ -45,7 +44,9 @@ void main() {
 
     expect(find.text('SISIND — Acompanhamento Indígena'), findsOneWidget);
     expect(find.text('Etnias e Povos Indígenas'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Instituições e Rede de Apoio'), 150);
     expect(find.text('Instituições e Rede de Apoio'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Migração Indígena'), 150);
     expect(find.text('Migração Indígena'), findsOneWidget);
   });
 }

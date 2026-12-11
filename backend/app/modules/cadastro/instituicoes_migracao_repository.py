@@ -206,9 +206,7 @@ class PessoaMigracaoRepository:
                 PessoaMigracao.instituicao_acolhimento_id == instituicao_acolhimento_id
             )
         if acompanhamento_acnur_oim is not None:
-            stmt = stmt.where(
-                PessoaMigracao.acompanhamento_acnur_oim.is_(acompanhamento_acnur_oim)
-            )
+            stmt = stmt.where(PessoaMigracao.acompanhamento_acnur_oim.is_(acompanhamento_acnur_oim))
 
         stmt = stmt.order_by(PessoaMigracao.criado_em.desc()).limit(limit).offset(offset)
         result = await self.db.execute(stmt)

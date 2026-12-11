@@ -22,7 +22,7 @@ class EtniaModel extends Etnia {
       codigoIbge: json['codigo_ibge'] as String?,
       sequencialIbge: json['sequencial_ibge'] as String?,
       agrupamentoIbge: json['agrupamento_ibge'] as String?,
-      grafiasAlternativas: (json['grafias_alternativas'] as List<dynamic>? ?? [])
+      grafiasAlternativas: (json['grafias_alternativas'] as List<dynamic>? ?? const [])
           .map((e) => e.toString())
           .toList(),
       troncoLinguistico: json['tronco_linguistico'] as String?,

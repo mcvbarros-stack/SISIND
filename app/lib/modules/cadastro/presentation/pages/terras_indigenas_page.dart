@@ -114,7 +114,7 @@ class _TerrasIndigenasPageState extends ConsumerState<TerrasIndigenasPage> {
                     ),
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String>(
-                      value: paisId,
+                      initialValue: paisId,
                       decoration: const InputDecoration(labelText: 'País'),
                       items: _paises
                           .map((p) => DropdownMenuItem(value: p.id, child: Text(p.nome)))
@@ -306,7 +306,7 @@ class _TerrasIndigenasPageState extends ConsumerState<TerrasIndigenasPage> {
                         ? const Center(child: Text('Nenhuma Terra Indígena cadastrada.'))
                         : ListView.separated(
                             itemCount: _itens.length,
-                            separatorBuilder: (_, __) => const Divider(height: 1),
+                            separatorBuilder: (_, _) => const Divider(height: 1),
                             itemBuilder: (ctx, i) {
                               final ti = _itens[i];
                               final ufs = ti.estados.map((e) => e.nome).join(', ');

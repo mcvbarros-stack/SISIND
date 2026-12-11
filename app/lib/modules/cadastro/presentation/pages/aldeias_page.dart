@@ -134,7 +134,7 @@ class _AldeiasPageState extends ConsumerState<AldeiasPage> {
                     ),
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String?>(
-                      value: tiId,
+                      initialValue: tiId,
                       decoration: const InputDecoration(labelText: 'Terra Indígena (opcional)'),
                       items: [
                         const DropdownMenuItem<String?>(
@@ -149,7 +149,7 @@ class _AldeiasPageState extends ConsumerState<AldeiasPage> {
                     ),
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String>(
-                      value: contexto,
+                      initialValue: contexto,
                       decoration: const InputDecoration(labelText: 'Contexto Territorial'),
                       items: _contextos
                           .map((c) => DropdownMenuItem(value: c.key, child: Text(c.value)))
@@ -187,7 +187,7 @@ class _AldeiasPageState extends ConsumerState<AldeiasPage> {
                       onChanged: (v) => setDialogState(() => coordRestrita = v),
                     ),
                     DropdownButtonFormField<String>(
-                      value: paisId,
+                      initialValue: paisId,
                       decoration: const InputDecoration(labelText: 'País'),
                       items: _paises
                           .map((p) => DropdownMenuItem(value: p.id, child: Text(p.nome)))
@@ -196,7 +196,7 @@ class _AldeiasPageState extends ConsumerState<AldeiasPage> {
                     ),
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String>(
-                      value: estadoId,
+                      initialValue: estadoId,
                       decoration: const InputDecoration(labelText: 'Estado (UF)'),
                       items: _estados
                           .map((e) => DropdownMenuItem(value: e.id, child: Text(e.nome)))
@@ -205,7 +205,7 @@ class _AldeiasPageState extends ConsumerState<AldeiasPage> {
                     ),
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String>(
-                      value: municipioId,
+                      initialValue: municipioId,
                       decoration: const InputDecoration(labelText: 'Município *'),
                       items: _municipios
                           .map((m) => DropdownMenuItem(value: m.id, child: Text(m.nome)))
@@ -355,7 +355,7 @@ class _AldeiasPageState extends ConsumerState<AldeiasPage> {
                         ? const Center(child: Text('Nenhuma aldeia cadastrada.'))
                         : ListView.separated(
                             itemCount: _itens.length,
-                            separatorBuilder: (_, __) => const Divider(height: 1),
+                            separatorBuilder: (_, _) => const Divider(height: 1),
                             itemBuilder: (ctx, i) {
                               final a = _itens[i];
                               final coords = (a.latitude != null && a.longitude != null)

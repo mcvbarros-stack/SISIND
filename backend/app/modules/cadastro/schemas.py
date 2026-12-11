@@ -214,7 +214,9 @@ class TerraIndigenaCreate(BaseSchema):
     data_homologacao: date | None = None
     observacoes: str | None = Field(
         default=None,
-        description="Observações gerais, abrangência intermunicipal/interestadual, histórico fundiário",
+        description=(
+            "Observações gerais, abrangência intermunicipal/interestadual e histórico fundiário"
+        ),
     )
 
 
@@ -391,9 +393,7 @@ class PessoaDadosIndigenasCreate(BaseSchema):
     @model_validator(mode="after")
     def validar_etnia_informada(self) -> "PessoaDadosIndigenasCreate":
         if not self.etnia_id and not (self.etnia_nome_informado or "").strip():
-            raise ValueError(
-                "Informe 'etnia_id' ou 'etnia_nome_informado' nos dados indígenas."
-            )
+            raise ValueError("Informe 'etnia_id' ou 'etnia_nome_informado' nos dados indígenas.")
         return self
 
 
@@ -578,9 +578,13 @@ class PessoaResumo(BaseSchema):
 class PessoaMigracaoCreate(BaseSchema):
     pessoa_id: uuid.UUID
     pais_origem_id: uuid.UUID
-    cidade_origem: str | None = Field(default=None, max_length=150, examples=["Tucupita (Delta Amacuro)"])
+    cidade_origem: str | None = Field(
+        default=None, max_length=150, examples=["Tucupita (Delta Amacuro)"]
+    )
     data_entrada: date | None = None
-    ponto_entrada: str | None = Field(default=None, max_length=150, examples=["Pacaraima - RR", "Corumbá - MS"])
+    ponto_entrada: str | None = Field(
+        default=None, max_length=150, examples=["Pacaraima - RR", "Corumbá - MS"]
+    )
     situacao_migratoria: SituacaoMigratoria | None = None
     documento_tipo: DocumentoMigratorioTipo | None = None
     documento_numero: str | None = Field(default=None, max_length=80)
@@ -593,9 +597,17 @@ class PessoaMigracaoCreate(BaseSchema):
     @model_validator(mode="after")
     def validar_documento_e_datas(self) -> "PessoaMigracaoCreate":
         if self.documento_tipo == "SEM_DOCUMENTO" and self.documento_numero:
-            raise ValueError("Não informe número de documento quando 'documento_tipo' for 'SEM_DOCUMENTO'.")
-        if self.data_entrada and self.data_acolhimento and self.data_acolhimento < self.data_entrada:
-            raise ValueError("A data de acolhimento não pode ser anterior à data de entrada no país.")
+            raise ValueError(
+                "Não informe número de documento quando 'documento_tipo' for 'SEM_DOCUMENTO'."
+            )
+        if (
+            self.data_entrada
+            and self.data_acolhimento
+            and self.data_acolhimento < self.data_entrada
+        ):
+            raise ValueError(
+                "A data de acolhimento não pode ser anterior à data de entrada no país."
+            )
         return self
 
 
@@ -616,9 +628,17 @@ class PessoaMigracaoUpdate(BaseSchema):
     @model_validator(mode="after")
     def validar_documento_e_datas(self) -> "PessoaMigracaoUpdate":
         if self.documento_tipo == "SEM_DOCUMENTO" and self.documento_numero:
-            raise ValueError("Não informe número de documento quando 'documento_tipo' for 'SEM_DOCUMENTO'.")
-        if self.data_entrada and self.data_acolhimento and self.data_acolhimento < self.data_entrada:
-            raise ValueError("A data de acolhimento não pode ser anterior à data de entrada no país.")
+            raise ValueError(
+                "Não informe número de documento quando 'documento_tipo' for 'SEM_DOCUMENTO'."
+            )
+        if (
+            self.data_entrada
+            and self.data_acolhimento
+            and self.data_acolhimento < self.data_entrada
+        ):
+            raise ValueError(
+                "A data de acolhimento não pode ser anterior à data de entrada no país."
+            )
         return self
 
 

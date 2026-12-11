@@ -99,12 +99,12 @@ class InstituicoesMigracaoService:
         if payload.codigo_inep and await self.instituicoes.get_by_codigo_inep(payload.codigo_inep):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail=f"Já existe instituição cadastrada com o código INEP '{payload.codigo_inep}'.",
+                detail=f"Já existe instituição com o código INEP '{payload.codigo_inep}'.",
             )
         if payload.codigo_cnes and await self.instituicoes.get_by_codigo_cnes(payload.codigo_cnes):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail=f"Já existe instituição cadastrada com o código CNES '{payload.codigo_cnes}'.",
+                detail=f"Já existe instituição com o código CNES '{payload.codigo_cnes}'.",
             )
 
         inst = await self.instituicoes.create(payload)

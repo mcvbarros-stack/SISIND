@@ -139,7 +139,7 @@ class _MigracoesPageState extends ConsumerState<MigracoesPage> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     DropdownButtonFormField<String?>(
-                      value: pessoaId,
+                      initialValue: pessoaId,
                       decoration: const InputDecoration(labelText: 'Pessoa Indígena *'),
                       items: _pessoas
                           .map(
@@ -156,7 +156,7 @@ class _MigracoesPageState extends ConsumerState<MigracoesPage> {
                     ),
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String?>(
-                      value: paisOrigemId,
+                      initialValue: paisOrigemId,
                       decoration: const InputDecoration(labelText: 'País de Origem *'),
                       items: _paises
                           .map(
@@ -206,7 +206,7 @@ class _MigracoesPageState extends ConsumerState<MigracoesPage> {
                     ),
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String?>(
-                      value: situacao,
+                      initialValue: situacao,
                       decoration: const InputDecoration(labelText: 'Situação Migratória'),
                       items: [
                         const DropdownMenuItem<String?>(
@@ -221,7 +221,7 @@ class _MigracoesPageState extends ConsumerState<MigracoesPage> {
                     ),
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String?>(
-                      value: docTipo,
+                      initialValue: docTipo,
                       decoration: const InputDecoration(labelText: 'Documento Migratório'),
                       items: [
                         const DropdownMenuItem<String?>(
@@ -261,7 +261,7 @@ class _MigracoesPageState extends ConsumerState<MigracoesPage> {
                     ),
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String?>(
-                      value: abrigoId,
+                      initialValue: abrigoId,
                       decoration: const InputDecoration(
                         labelText: 'Abrigo / Instituição de Acolhimento',
                       ),
@@ -440,7 +440,7 @@ class _MigracoesPageState extends ConsumerState<MigracoesPage> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: DropdownButtonFormField<String?>(
-                    value: _situacaoFiltro,
+                    initialValue: _situacaoFiltro,
                     decoration: const InputDecoration(labelText: 'Situação'),
                     items: [
                       const DropdownMenuItem<String?>(
@@ -479,7 +479,7 @@ class _MigracoesPageState extends ConsumerState<MigracoesPage> {
                           )
                         : ListView.separated(
                             itemCount: _itens.length,
-                            separatorBuilder: (_, __) => const Divider(height: 1),
+                            separatorBuilder: (_, _) => const Divider(height: 1),
                             itemBuilder: (context, index) {
                               final item = _itens[index];
                               final titulo = item.pessoa?.nomeExibicao ?? item.pessoaId;

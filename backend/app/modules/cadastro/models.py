@@ -681,7 +681,7 @@ class PessoaResidenciaHistorico(UUIDPrimaryKeyMixin, TimestampSoftDeleteMixin, B
 
 
 class PessoaMigracao(UUIDPrimaryKeyMixin, TimestampSoftDeleteMixin, Base):
-    """Fluxo migratório para povos indígenas imigrantes (ex.: Venezuela, Bolívia, Peru, Colômbia)."""
+    """Fluxo migratório para povos indígenas imigrantes (Venezuela, Bolívia, Peru, Colômbia)."""
 
     __tablename__ = "pessoa_migracao"
     __table_args__ = {"schema": SCHEMA}

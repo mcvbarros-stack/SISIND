@@ -207,9 +207,7 @@ class AldeiaRepository:
 
     def _base_query(self):
         return (
-            select(Aldeia)
-            .options(selectinload(Aldeia.etnias))
-            .where(Aldeia.excluido_em.is_(None))
+            select(Aldeia).options(selectinload(Aldeia.etnias)).where(Aldeia.excluido_em.is_(None))
         )
 
     async def list_all(

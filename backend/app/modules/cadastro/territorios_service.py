@@ -200,8 +200,7 @@ class TerritoriosService:
             )
         aldeias = await self.tis.list_aldeias_espacial(ti)
         return [
-            _mascarar_aldeia(AldeiaRead.model_validate(a), pode_ver_coordenadas)
-            for a in aldeias
+            _mascarar_aldeia(AldeiaRead.model_validate(a), pode_ver_coordenadas) for a in aldeias
         ]
 
     # -------------------------------------------------------------------------
@@ -235,10 +234,7 @@ class TerritoriosService:
             limit=limit,
             offset=offset,
         )
-        return [
-            _mascarar_aldeia(AldeiaRead.model_validate(a), pode_ver_coordenadas)
-            for a in itens
-        ]
+        return [_mascarar_aldeia(AldeiaRead.model_validate(a), pode_ver_coordenadas) for a in itens]
 
     async def obter_aldeia(
         self,

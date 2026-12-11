@@ -125,7 +125,7 @@ class _InstituicoesPageState extends ConsumerState<InstituicoesPage> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     DropdownButtonFormField<String>(
-                      value: tipo,
+                      initialValue: tipo,
                       decoration: const InputDecoration(labelText: 'Tipo de Instituição *'),
                       items: _tipos
                           .map(
@@ -239,7 +239,7 @@ class _InstituicoesPageState extends ConsumerState<InstituicoesPage> {
                     ),
                     const SizedBox(height: 6),
                     DropdownButtonFormField<String?>(
-                      value: paisId,
+                      initialValue: paisId,
                       decoration: const InputDecoration(labelText: 'País'),
                       items: [
                         const DropdownMenuItem<String?>(value: null, child: Text('Não informado')),
@@ -251,7 +251,7 @@ class _InstituicoesPageState extends ConsumerState<InstituicoesPage> {
                     ),
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String?>(
-                      value: estadoId,
+                      initialValue: estadoId,
                       decoration: const InputDecoration(labelText: 'Estado'),
                       items: [
                         const DropdownMenuItem<String?>(value: null, child: Text('Não informado')),
@@ -263,7 +263,7 @@ class _InstituicoesPageState extends ConsumerState<InstituicoesPage> {
                     ),
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String?>(
-                      value: municipioId,
+                      initialValue: municipioId,
                       decoration: const InputDecoration(labelText: 'Município'),
                       items: [
                         const DropdownMenuItem<String?>(value: null, child: Text('Não informado')),
@@ -275,7 +275,7 @@ class _InstituicoesPageState extends ConsumerState<InstituicoesPage> {
                     ),
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String?>(
-                      value: tiId,
+                      initialValue: tiId,
                       decoration: const InputDecoration(labelText: 'Terra Indígena (opcional)'),
                       items: [
                         const DropdownMenuItem<String?>(value: null, child: Text('Não vinculada')),
@@ -287,7 +287,7 @@ class _InstituicoesPageState extends ConsumerState<InstituicoesPage> {
                     ),
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String?>(
-                      value: aldeiaId,
+                      initialValue: aldeiaId,
                       decoration: const InputDecoration(labelText: 'Aldeia (opcional)'),
                       items: [
                         const DropdownMenuItem<String?>(value: null, child: Text('Não vinculada')),
@@ -449,7 +449,7 @@ class _InstituicoesPageState extends ConsumerState<InstituicoesPage> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: DropdownButtonFormField<String?>(
-                    value: _tipoFiltro,
+                    initialValue: _tipoFiltro,
                     decoration: const InputDecoration(labelText: 'Tipo'),
                     items: [
                       const DropdownMenuItem<String?>(
@@ -486,7 +486,7 @@ class _InstituicoesPageState extends ConsumerState<InstituicoesPage> {
                         ? const Center(child: Text('Nenhuma instituição cadastrada.'))
                         : ListView.separated(
                             itemCount: _itens.length,
-                            separatorBuilder: (_, __) => const Divider(height: 1),
+                            separatorBuilder: (_, _) => const Divider(height: 1),
                             itemBuilder: (context, index) {
                               final item = _itens[index];
                               final sub = [

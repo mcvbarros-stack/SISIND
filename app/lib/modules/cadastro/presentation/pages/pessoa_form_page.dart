@@ -174,7 +174,7 @@ class _PessoaFormPageState extends ConsumerState<PessoaFormPage> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: DropdownButtonFormField<String>(
-                    value: _racaCor,
+                    initialValue: _racaCor,
                     decoration: const InputDecoration(labelText: 'Raça / Cor (IBGE)'),
                     items: _racas
                         .map(

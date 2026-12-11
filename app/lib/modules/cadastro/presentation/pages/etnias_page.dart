@@ -290,7 +290,7 @@ class _EtniasPageState extends ConsumerState<EtniasPage> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: DropdownButtonFormField<String?>(
-                    value: _troncoFiltro,
+                    initialValue: _troncoFiltro,
                     decoration: const InputDecoration(labelText: 'Tronco'),
                     items: [
                       const DropdownMenuItem<String?>(
@@ -327,7 +327,7 @@ class _EtniasPageState extends ConsumerState<EtniasPage> {
                         ? const Center(child: Text('Nenhuma etnia encontrada.'))
                         : ListView.separated(
                             itemCount: _itens.length,
-                            separatorBuilder: (_, __) => const Divider(height: 1),
+                            separatorBuilder: (_, _) => const Divider(height: 1),
                             itemBuilder: (context, index) {
                               final etnia = _itens[index];
                               final detalhes = [

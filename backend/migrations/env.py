@@ -8,7 +8,7 @@ from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-from app.core import audit, models as core_models  # noqa: F401
+from app.core import audit  # noqa: F401
 from app.core.config import get_settings
 from app.core.database import Base
 from app.modules.cadastro import models as cadastro_models  # noqa: F401
@@ -26,7 +26,7 @@ MANAGED_SCHEMAS = {"core", "cadastro", "educacao", "saude", "assistencia"}
 
 
 def include_object(object_, name, type_, reflected, compare_to):  # type: ignore[no-untyped-def]
-    """Mantém o Alembic focado apenas nos schemas do SISIND, ignorando tabelas do PostGIS/Supabase."""
+    """Mantém o Alembic focado nos schemas do SISIND, ignorando tabelas do PostGIS/Supabase."""
     if type_ == "table":
         return object_.schema in MANAGED_SCHEMAS
     return True
